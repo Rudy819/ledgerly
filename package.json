@@ -1,0 +1,53 @@
+{
+  "name": "ledgerly-personal-finance",
+  "version": "1.6.0",
+  "description": "Ledgerly \u2014 a local-first Personal Finance desktop app (dashboard, accounts, budgets, goals, reports). All data stays on your device.",
+  "main": "main.js",
+  "author": "Ledgerly",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder",
+    "build:win": "electron-builder --win --publish never",
+    "build:mac": "electron-builder --mac --publish never",
+    "build:linux": "electron-builder --linux --publish never",
+    "release:win": "electron-builder --win --publish always"
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.ledgerly.finance",
+    "productName": "Ledgerly",
+    "files": [
+      "index.html",
+      "main.js",
+      "preload.js",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.finance"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Finance"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "Rudy819",
+      "repo": "ledgerly",
+      "releaseType": "release"
+    }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}
