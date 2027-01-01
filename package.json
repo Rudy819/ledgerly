@@ -1,7 +1,7 @@
 {
   "name": "ledgerly-personal-finance",
-  "version": "1.7.0",
-  "description": "Ledgerly \u2014 a local-first Personal Finance desktop app (dashboard, accounts, budgets, goals, reports). All data stays on your device.",
+  "version": "1.8.0",
+  "description": "Ledgerly — a local-first Personal Finance desktop app (dashboard, accounts, budgets, goals, reports). All data stays on your device.",
   "main": "main.js",
   "author": "Ledgerly",
   "license": "MIT",

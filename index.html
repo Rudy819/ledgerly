@@ -154,6 +154,9 @@ input,select,textarea{font-family:inherit;font-size:14px}
 .alloc{display:flex;height:14px;border-radius:99px;overflow:hidden;background:#e8eef2;margin:6px 0 14px}
 .alloc > div{height:100%}
 .settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.reports-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+.reports-aside{position:sticky;top:88px}
+@media(max-width:1050px){.reports-layout{grid-template-columns:1fr}.reports-aside{position:static}}
 .note{font-size:12px;color:var(--muted);line-height:1.5}
 hr.sep{border:0;border-top:1px solid var(--border);margin:14px 0}
 
@@ -278,9 +281,56 @@ const INCOME_CATS = ["Salary","Freelance","Dividends","Other Income"];
 const EXPENSE_CATS = ["Housing","Utilities","Groceries","Dining","Transport","Healthcare","Entertainment","Shopping","Subscriptions","Travel","Education","Other Expense"];
 const ACCOUNT_TYPES = ["Checking","Savings","Credit Card","Investment","Cash","Loan","Other"];
 const ACCOUNT_ICONS = {"Checking":"🏦","Savings":"🐷","Credit Card":"💳","Investment":"📊","Cash":"💵","Loan":"💸","Other":"👛"};
+const BUILTIN_CATEGORY_TYPES = {
+  "Salary":"income","Freelance":"income","Dividends":"income","Other Income":"income",
+  "Housing":"expense","Utilities":"expense","Groceries":"expense","Dining":"expense",
+  "Transport":"expense","Healthcare":"expense","Entertainment":"expense","Shopping":"expense",
+  "Subscriptions":"expense","Travel":"expense","Education":"expense","Other Expense":"expense",
+  "Transfer":"both"
+};
+function builtinCategoryOriginals(){ return INCOME_CATS.concat(EXPENSE_CATS); }
+function categoryOverrides(){
+  return (state && state.categoryOverrides && typeof state.categoryOverrides === "object" && !Array.isArray(state.categoryOverrides)) ? state.categoryOverrides : {};
+}
+function cleanCategoryName(name){ return String(name || "").replace(/\s+/g, " ").trim().slice(0, 40); }
+function validCategoryType(type, fallback){ return ["expense","income","both"].includes(type) ? type : fallback; }
+function builtinCategoryOverride(original){
+  const o = categoryOverrides()[original];
+  return (o && typeof o === "object" && !Array.isArray(o)) ? o : null;
+}
+function effectiveBuiltinCategory(original){
+  const baseMeta = CATEGORIES[original] || {icon:"📦", color:"#64748b"};
+  const baseType = BUILTIN_CATEGORY_TYPES[original] || "expense";
+  const o = builtinCategoryOverride(original);
+  if(!o) return {originalName:original, name:original, type:baseType, icon:baseMeta.icon, color:baseMeta.color};
+  return {
+    originalName: original,
+    name: cleanCategoryName(o.name) || original,
+    type: validCategoryType(o.type, baseType),
+    icon: String(o.icon || "").trim() || baseMeta.icon,
+    color: String(o.color || baseMeta.color)
+  };
+}
+function effectiveBuiltinCategories(){ return builtinCategoryOriginals().map(effectiveBuiltinCategory); }
+function effectiveBuiltinName(original){ return effectiveBuiltinCategory(original).name; }
+function translateBuiltinCategoryName(name){
+  if(!name || name === "Transfer") return name;
+  if(Object.prototype.hasOwnProperty.call(CATEGORIES, name)) return effectiveBuiltinName(name);
+  return name;
+}
+function isOtherCategoryName(name){
+  return String(name || "").startsWith("Other") || name === effectiveBuiltinName("Other Income") || name === effectiveBuiltinName("Other Expense");
+}
+function fallbackCategoryName(type){
+  const wanted = type === "income" ? effectiveBuiltinName("Other Income") : effectiveBuiltinName("Other Expense");
+  const list = categoryNamesForType(type === "income" ? "income" : "expense");
+  return list.includes(wanted) ? wanted : (list[0] || wanted);
+}
 function catMeta(c){
   const custom = findCustomCategory(c);
   if(custom) return custom;
+  const eff = effectiveBuiltinCategories().find(x => x.name === c || x.originalName === c);
+  if(eff) return eff;
   return CATEGORIES[c] || {icon:"📦",color:"#64748b"};
 }
 
@@ -386,6 +436,7 @@ function seedState(){
       {id:uid()+"g3", name:"New Laptop", target:2500, current:1100, deadline:addMonths(ymOf(now),3)+"-01", color:"#2563eb", icon:"💻"}
     ],
     customCategories: [],
+    categoryOverrides: {},
     recurring: recurring,
     merchantMemory: demoMemory,
     suggestions: demoSuggestions,
@@ -433,31 +484,56 @@ function accountBalance(accId){
 }
 function netWorth(){ return state.accounts.reduce((s,a)=> s + accountBalance(a.id), 0); }
 function inMonth(tx, ym){ return tx.date.slice(0,7) === ym; }
-function monthTotals(ym, accountId){
+function scopeIdSet(scope){
+  if(scope === null || scope === undefined) return null;
+  if(scope instanceof Set) return scope;
+  if(Array.isArray(scope)) return new Set(scope);
+  return new Set([scope]);
+}
+function txMatchesScope(t, scope){
+  const ids = scopeIdSet(scope);
+  return !ids || ids.has(t.accountId) || ids.has(t.toAccountId);
+}
+function monthTotalsForScope(ym, scope, typeFilter, category){
+  const ids = scopeIdSet(scope);
+  const wantIncome = typeFilter !== "expense";
+  const wantExpense = typeFilter !== "income";
   let income = 0, expense = 0;
   for(const t of state.transactions){
     if(!inMonth(t, ym)) continue;
+    if(category && category !== "all" && t.category !== category) continue;
     if(t.type === "transfer"){
-      if(!accountId) continue;
-      if(t.toAccountId === accountId) income += t.amount;
-      else if(t.accountId === accountId) expense += t.amount;
-    } else if(!accountId || t.accountId === accountId){
-      if(t.type === "income") income += t.amount;
-      else if(t.type === "expense") expense += t.amount;
+      if(!ids) continue;
+      const fromIn = ids.has(t.accountId), toIn = ids.has(t.toAccountId);
+      if(fromIn && toIn) continue;
+      if(toIn && wantIncome) income += t.amount;
+      else if(fromIn && wantExpense) expense += t.amount;
+    } else {
+      if(ids && !ids.has(t.accountId)) continue;
+      if(t.type === "income" && wantIncome) income += t.amount;
+      else if(t.type === "expense" && wantExpense) expense += t.amount;
     }
   }
-  return {income, expense, net: income - expense, rate: income > 0 ? ((income-expense)/income)*100 : 0};
+  return {income, expense, net:income-expense, rate: income > 0 ? ((income-expense)/income)*100 : 0};
 }
-function expensesByCategory(ym, accountId){
+function monthTotals(ym, accountId){ return monthTotalsForScope(ym, accountId || null, "all", "all"); }
+function categoryBreakdown(ym, scope, direction, category){
+  const ids = scopeIdSet(scope);
   const map = {};
   for(const t of state.transactions){
-    if(t.type === "expense" && inMonth(t, ym) && (!accountId || t.accountId === accountId)) map[t.category] = (map[t.category]||0) + t.amount;
+    if(t.type !== direction) continue;
+    if(!inMonth(t, ym)) continue;
+    if(ids && !ids.has(t.accountId)) continue;
+    if(category && category !== "all" && t.category !== category) continue;
+    map[t.category] = (map[t.category] || 0) + t.amount;
   }
   return Object.entries(map).map(([label,value])=>({label, value, color:catMeta(label).color, icon:catMeta(label).icon})).sort((a,b)=>b.value-a.value);
 }
-function spentOnCategory(ym, cat, accountId){
+function expensesByCategory(ym, accountId){ return categoryBreakdown(ym, accountId || null, "expense", "all"); }
+function spentOnCategory(ym, cat, scope){
+  const ids = scopeIdSet(scope);
   let s = 0;
-  for(const t of state.transactions) if(t.type==="expense" && t.category===cat && inMonth(t,ym) && (!accountId || t.accountId===accountId)) s += t.amount;
+  for(const t of state.transactions) if(t.type === "expense" && t.category === cat && inMonth(t, ym) && (!ids || ids.has(t.accountId))) s += t.amount;
   return s;
 }
 function sortedTx(list){ return [...list].sort((a,b)=> b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))); }
@@ -492,11 +568,14 @@ function closeModal(){
 }
 
 /* ================= Charts ================= */
-function cashflowChart(endYm, count, accountId){
-  const months = [];
+function trailingMonths(endYm, count){
   const n = count || 6;
-  for(let i=n-1;i>=0;i--) months.push(addMonths(endYm, -i));
-  const data = months.map(m2 => ({ym:m2, ...monthTotals(m2, accountId)}));
+  const a = [];
+  for(let i = n - 1; i >= 0; i--) a.push(addMonths(endYm, -i));
+  return a;
+}
+function cashflowChartMonths(months, scope, typeFilter, category){
+  const data = months.map(m2 => ({ym:m2, ...monthTotalsForScope(m2, scope, typeFilter || "all", category || "all")}));
   const max = Math.max(1, ...data.flatMap(d=>[d.income, d.expense]));
   const bars = data.map(d => {
     const ih = Math.max(d.income>0?2:0, d.income/max*100);
@@ -510,6 +589,9 @@ function cashflowChart(endYm, count, accountId){
   const labels = data.map(d => `<div>${monthShort(d.ym)}</div>`).join("");
   return `<div class="legend"><span><span class="dot" style="background:#0f766e"></span>Income</span><span><span class="dot" style="background:#f43f5e"></span>Expenses</span></div>
     <div class="chart-wrap">${bars}</div><div class="chart-lbls">${labels}</div>`;
+}
+function cashflowChart(endYm, count, accountId){
+  return cashflowChartMonths(trailingMonths(endYm, count), accountId || null, "all", "all");
 }
 function donutChart(data, ym){
   const total = data.reduce((s,d)=>s+d.value,0);
@@ -602,12 +684,16 @@ const TITLES = {dashboard:"Dashboard", transactions:"Transactions", accounts:"Ac
 function dashboardHTML(){
   const ym = state.settings.viewMonth;
   const fa = focusedAccount();
-  const tot = monthTotals(ym, focusAccountId);
+  const dashType = dashboardAccountTypeFilter();
+  const dashScope = dashboardAccountScope();
+  const tot = monthTotalsForScope(ym, dashScope, "all", "all");
   const transfersIn = fa ? state.transactions.filter(t=>t.type==="transfer" && inMonth(t,ym) && t.toAccountId===fa.id).reduce((s2,t)=>s2+t.amount,0) : 0;
   const transfersOut = fa ? state.transactions.filter(t=>t.type==="transfer" && inMonth(t,ym) && t.accountId===fa.id).reduce((s2,t)=>s2+t.amount,0) : 0;
   const nw = netWorth();
+  const dashAccounts = dashboardAccounts();
+  const dashTypeBalance = dashAccounts.reduce((s2,a)=>s2 + accountBalance(a.id), 0);
   const rateTxt = tot.income > 0 ? `<span class="pos" style="font-weight:700">${tot.rate.toFixed(1)}% savings rate</span>` : `<span class="muted">No income recorded</span>`;
-  const recent = sortedTx(state.transactions.filter(t => !focusAccountId || t.accountId === focusAccountId || t.toAccountId === focusAccountId)).slice(0,6);
+  const recent = sortedTx(state.transactions.filter(t => txMatchesScope(t, dashScope))).slice(0,6);
   const welcome = state.settings.welcome ? `
     <div class="banner">
       <div style="font-size:34px">👋</div>
@@ -622,38 +708,38 @@ function dashboardHTML(){
       <div style="display:flex;justify-content:space-between;font-size:13px"><span style="font-weight:600">${g.icon||"🎯"} ${esc(g.name)}</span><span class="muted">${pct.toFixed(0)}%</span></div>
       <div style="margin-top:7px">${progressBar(pct, g.color||"#0f766e")}</div></div>`;
   }).join("") || `<div class="empty">No goals yet.</div>`;
-  const acctMini = state.accounts.map(a => {
+  const acctMini = dashAccounts.length ? dashAccounts.map(a => {
     const bal = accountBalance(a.id);
     const rateDetails = accountRateDetails(a, bal);
     return `<div class="acct-row ${focusAccountId===a.id?"focused":""}" data-action="focus-account" data-id="${a.id}" title="Click to show only ${esc(a.name)}" style="display:flex;align-items:center;gap:11px;padding:9px 8px;border-bottom:1px solid #f0f3f6;cursor:pointer">
       <div class="cat-ic" style="background:${a.color||"#2563eb"}1f;width:36px;height:36px;font-size:16px">${ACCOUNT_ICONS[a.type]||"👛"}</div>
       <div style="flex:1"><div style="font-weight:600;font-size:14px">${esc(a.name)}${focusAccountId===a.id?' <span class="badge" style="background:#ccfbf1;color:#115e59">focused</span>':""}</div><div class="muted" style="font-size:12px">${esc([a.institution,a.type].filter(Boolean).join(" · "))}${a.last4?" · ••"+esc(a.last4):""}${rateDetails.length?` · ${esc(rateDetails.join(" · "))}`:""} · click to ${focusAccountId===a.id?"unfocus":"focus"}</div></div>
       <b style="${bal<0?"color:var(--danger)":""}">${money(bal)}</b></div>`;
-  }).join("");
+  }).join("") : `<div class="empty">No ${esc(dashType)} accounts yet.</div>`;
   return `
   <div style="margin-bottom:18px"><h2 style="font-size:23px">${greeting()}, ${esc(firstName())}</h2>
-  <p class="muted" style="font-size:14px">${fa ? "Showing only <b>" + esc(fa.name) + "</b> · " + esc(fa.type) + " — click the account again, or the pill above, to see everything." : "Here's your money picture for " + monthLabel(ym) + "."}</p>
+  <p class="muted" style="font-size:14px">${fa ? "Showing only <b>" + esc(fa.name) + "</b> · " + esc(fa.type) + " — click the account again, or the pill above, to see everything." : (dashType !== "all" ? "Showing <b>" + esc(dashType) + "</b> accounts only · " + monthLabel(ym) + "." : "Here's your money picture for " + monthLabel(ym) + ".")}</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:9px">
     <button class="btn ghost btn-xs" data-action="goto-period" data-month="ytd">📊 Year to Date ${ymParts(ym).y} in Transactions</button>
     <button class="btn ghost btn-xs" data-action="goto-period" data-month="prevyear">📅 Previous Year ${ymParts(ym).y-1} in Transactions</button>
   </div></div>
   ${welcome}
   <div class="grid-stats">
-    <div class="card stat"><div class="stat-top"><span class="lbl">${fa ? "Account Balance" : "Total Balance"}</span><span class="stat-icon" style="background:#0f766e1a">🏦</span></div><div class="val">${money(fa ? accountBalance(fa.id) : nw)}</div><div class="sub">${fa ? esc(fa.type) + " · only this account" : state.accounts.length + " account" + (state.accounts.length===1?"":"s") + " · net worth"}</div></div>
+    <div class="card stat"><div class="stat-top"><span class="lbl">${fa ? "Account Balance" : "Total Balance"}</span><span class="stat-icon" style="background:#0f766e1a">🏦</span></div><div class="val">${money(fa ? accountBalance(fa.id) : (dashType !== "all" ? dashTypeBalance : nw))}</div><div class="sub">${fa ? esc(fa.type) + " · only this account" : (dashType !== "all" ? dashAccounts.length + " " + esc(dashType) + " account" + (dashAccounts.length===1?"":"s") : state.accounts.length + " account" + (state.accounts.length===1?"":"s") + " · net worth")}</div></div>
     <div class="card stat drillable" data-action="drill-month" data-ym="${ym}" data-type="income" title="View ${monthLabel(ym)} income"><div class="stat-top"><span class="lbl">Income · ${monthShort(ym)}</span><span class="stat-icon" style="background:#16a34a1a">⬆️</span></div><div class="val pos">${money(tot.income)}</div><div class="sub">${fa ? "Incl. " + money(transfersIn) + " transferred in" : "Received this month"}</div></div>
     <div class="card stat drillable" data-action="drill-month" data-ym="${ym}" data-type="expense" title="View ${monthLabel(ym)} expenses"><div class="stat-top"><span class="lbl">Expenses · ${monthShort(ym)}</span><span class="stat-icon" style="background:#f43f5e1a">⬇️</span></div><div class="val neg">${money(tot.expense)}</div><div class="sub">${fa ? "Incl. " + money(transfersOut) + " transferred out" : "Spent this month"}</div></div>
     <div class="card stat drillable" data-action="drill-month" data-ym="${ym}" data-type="all" title="View all ${monthLabel(ym)} transactions"><div class="stat-top"><span class="lbl">Net · ${monthShort(ym)}</span><span class="stat-icon" style="background:#7c3aed1a">⚖️</span></div><div class="val" style="color:${tot.net>=0?"var(--accent)":"var(--danger)"}">${signedMoney(tot.net)}</div><div class="sub">${rateTxt}</div></div>
   </div>
   ${aiReviewDashboardHTML()}${remindersDashboardHTML()}
   <div class="grid-2">
-    <div class="card"><h3>Cash Flow — Last 6 Months <span class="muted" style="font-size:11px;font-weight:500">(click a bar to drill in)</span></h3>${cashflowChart(ym, 6, focusAccountId)}</div>
-    <div class="card"><h3>Accounts <span class="muted" style="font-size:11px;font-weight:500">(click one to focus)</span></h3>${acctMini}
+    <div class="card"><h3>Cash Flow — Last 6 Months <span class="muted" style="font-size:11px;font-weight:500">(click a bar to drill in)</span></h3>${cashflowChartMonths(trailingMonths(ym, 6), dashScope, "all", "all")}</div>
+    <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin-bottom:0">Accounts <span class="muted" style="font-size:11px;font-weight:500">(click one to focus)</span></h3><select class="inp" id="dashAccountTypeFilter" title="Filter the dashboard by account type" style="width:auto;padding:7px 10px">${["all", ...ACCOUNT_TYPES].map(t=>`<option value="${t}" ${dashType===t?"selected":""}>${t==="all"?"All account types":esc(t)}</option>`).join("")}</select></div>${acctMini}
       <button class="btn ghost btn-sm" style="margin-top:13px;width:100%;justify-content:center" data-action="nav" data-target="accounts">View all accounts</button></div>
   </div>
   <div class="grid-2">
-    <div class="card"><h3>Spending by Category — ${monthLabel(ym)} <span class="muted" style="font-size:11px;font-weight:500">(click a slice)</span></h3>${donutChart(expensesByCategory(ym, focusAccountId), ym)}</div>
+    <div class="card"><h3>Spending by Category — ${monthLabel(ym)} <span class="muted" style="font-size:11px;font-weight:500">(click a slice)</span></h3>${donutChart(expensesByCategory(ym, dashScope), ym)}</div>
     <div><div class="card" style="margin-bottom:16px"><h3>Budgets — ${monthShort(ym)} <button class="btn ghost btn-xs" style="float:right" data-action="nav" data-target="budgets">Manage</button></h3>
-      ${state.budgets.length ? state.budgets.slice(0,4).map(b=>budgetRow(b,ym,focusAccountId)).join("") : `<div class="empty">No budgets yet.</div>`}</div>
+      ${state.budgets.length ? state.budgets.slice(0,4).map(b=>budgetRow(b,ym,dashScope)).join("") : `<div class="empty">No budgets yet.</div>`}</div>
     ${fa ? "" : `<div class="card"><h3>Savings Goals <button class="btn ghost btn-xs" style="float:right" data-action="nav" data-target="goals">View all</button></h3>${goalMini}</div>`}</div>
   </div>
   <div class="card"><h3>Recent Transactions <button class="btn ghost btn-xs" style="float:right" data-action="nav" data-target="transactions">See all</button></h3>
@@ -831,6 +917,7 @@ function settingsHTML(){
   const s = state.settings;
   return `
   <h2 class="sec">Settings &amp; Backup</h2><p class="sec-sub">Your data lives only in this app, on this device. Export backups regularly.</p>
+  ${categoriesSettingsHTML()}
   <div class="settings-grid">
     <div class="card"><h3>👤 Profile</h3>
       <form id="settingsForm">
@@ -841,7 +928,6 @@ function settingsHTML(){
       </form>
       <hr class="sep"><p class="note">Tip: Ledgerly works fully offline. As a desktop app (Electron), data is saved in your browser profile storage on this computer and is never uploaded anywhere.</p>
     </div>
-    ${customCategoriesSettingsHTML()}
     <div class="card"><h3>💾 Backup &amp; Export</h3>
       <p class="note" style="margin-bottom:14px">Download a full backup (JSON) you can re-import later, or a spreadsheet-friendly CSV of all transactions.</p>
       <div style="display:flex;gap:9px;flex-wrap:wrap">
@@ -875,9 +961,26 @@ function settingsHTML(){
 /* ================= V2: normalize, custom categories ================= */
 let pendingImport = null;
 let reportRange = 6;
+let reportFilters = {account:"all", accountType:"all", date:"range", type:"all", category:"all"};
+let categorySettingsFilter = "all";
 
 function normalizeState(){
   if(!Array.isArray(state.customCategories)) state.customCategories = [];
+  if(!state.categoryOverrides || typeof state.categoryOverrides !== "object" || Array.isArray(state.categoryOverrides)) state.categoryOverrides = {};
+  Object.keys(state.categoryOverrides).forEach(original => {
+    const o = state.categoryOverrides[original];
+    if(!BUILTIN_CATEGORY_TYPES[original] || original === "Transfer" || !o || typeof o !== "object" || Array.isArray(o) || !cleanCategoryName(o.name)){
+      delete state.categoryOverrides[original];
+      return;
+    }
+    const base = CATEGORIES[original] || {icon:"📦", color:"#64748b"};
+    state.categoryOverrides[original] = {
+      name: cleanCategoryName(o.name),
+      type: validCategoryType(o.type, BUILTIN_CATEGORY_TYPES[original]),
+      icon: String(o.icon || "").trim() || base.icon,
+      color: String(o.color || base.color)
+    };
+  });
   if(!Array.isArray(state.recurring)) state.recurring = [];
   if(!state.merchantMemory || typeof state.merchantMemory !== "object" || Array.isArray(state.merchantMemory)) state.merchantMemory = {};
   if(!Array.isArray(state.suggestions)) state.suggestions = [];
@@ -914,9 +1017,10 @@ function findCustomCategory(name){
 function categoryNamesForType(type){
   if(type === "transfer") return ["Transfer"];
   let base;
-  if(type === "income") base = INCOME_CATS.slice();
-  else if(type === "expense") base = EXPENSE_CATS.slice();
-  else base = INCOME_CATS.concat(EXPENSE_CATS);
+  const eff = effectiveBuiltinCategories();
+  if(type === "income") base = eff.filter(c => c.type === "income" || c.type === "both").map(c => c.name);
+  else if(type === "expense") base = eff.filter(c => c.type === "expense" || c.type === "both").map(c => c.name);
+  else base = eff.map(c => c.name);
   const custom = customCats().filter(c => !type || type === "all" || c.type === "both" || c.type === type).map(c => c.name);
   return [...new Set(base.concat(custom))];
 }
@@ -924,12 +1028,16 @@ function allCategoryNames(){ return categoryNamesForType("all"); }
 function canonicalCategoryName(name){
   if(!name) return null;
   const n = String(name).trim().toLowerCase();
-  const all = Object.keys(CATEGORIES).concat(customCats().map(c=>c.name));
-  return all.find(c => c.toLowerCase() === n) || null;
+  if(n === "transfer") return "Transfer";
+  const all = effectiveBuiltinCategories().map(c => c.name).concat(customCats().map(c => c.name));
+  const found = all.find(c => String(c).trim().toLowerCase() === n);
+  if(found) return found;
+  const original = builtinCategoryOriginals().find(c => c.toLowerCase() === n);
+  return original ? effectiveBuiltinName(original) : null;
 }
 function ensureCategory(name, type){
   const clean = String(name || "").trim().replace(/\s+/g," ").slice(0,40);
-  if(!clean) return type === "income" ? "Other Income" : "Other Expense";
+  if(!clean) return fallbackCategoryName(type);
   const canonical = canonicalCategoryName(clean);
   if(canonical) return canonical;
   const palette = ["#0f766e","#2563eb","#e11d48","#d97706","#7c3aed","#0891b2","#db2777","#16a34a"];
@@ -937,19 +1045,67 @@ function ensureCategory(name, type){
   state.customCategories.push({id:uid(), name:clean, icon:"📦", color:palette[h], type: type === "income" ? "income" : "expense"});
   return clean;
 }
-function customCategoriesSettingsHTML(){
-  const list = customCats();
-  const rows = list.length ? list.map(c => `<div class="kv"><span><span class="swatch" style="background:${c.color};display:inline-block;margin-right:8px"></span>${esc(c.icon||"📦")} <b>${esc(c.name)}</b> <span class="badge" style="background:${c.color}1f;color:${c.color}">${esc(c.type)}</span></span><span><button class="btn ghost btn-xs" data-action="edit-category" data-id="${c.id}">Edit</button> <button class="btn danger-ghost btn-xs" data-action="del-category" data-id="${c.id}">Delete</button></span></div>`).join("")
-    : `<p class="note">No custom categories yet. Add your own — e.g. “Coffee”, “Pet Care” or “Side Hustle” — and they'll appear in transaction, budget and import dropdowns.</p>`;
-  return `<div class="card"><h3>🏷️ Custom Categories</h3>${rows}<hr class="sep"><button class="btn btn-sm" data-action="add-category">＋ Add category</button> <span class="note">Built-in categories (Salary, Groceries…) can't be deleted.</span></div>`;
+function validCategorySettingsFilter(){
+  return ["all","custom","builtin","income","expense"].includes(categorySettingsFilter) ? categorySettingsFilter : "all";
 }
-function openCategoryModal(cat){
+function categoryMatchesSettingsFilter(cat, source){
+  const f = validCategorySettingsFilter();
+  if(f === "custom") return source === "custom";
+  if(f === "builtin") return source === "builtin";
+  if(f === "income") return cat.type === "income" || cat.type === "both";
+  if(f === "expense") return cat.type === "expense" || cat.type === "both";
+  return true;
+}
+function showBuiltinCategories(){ return validCategorySettingsFilter() !== "custom"; }
+function showCustomCategories(){ return validCategorySettingsFilter() !== "builtin"; }
+function categoryFilterButtonsHTML(){
+  const active = validCategorySettingsFilter();
+  const opts = [["all","All"],["custom","Custom"],["builtin","Built-in"],["income","Income"],["expense","Expense"]];
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap" aria-label="Filter categories">${opts.map(([v,label]) => `<button class="btn ${v === active ? "" : "ghost "}btn-xs" data-action="category-filter" data-filter="${v}">${label}</button>`).join("")}</div>`;
+}
+function builtinCategoryRowsHTML(){
+  const list = effectiveBuiltinCategories().filter(c => categoryMatchesSettingsFilter(c, "builtin"));
+  return list.length ? list.map(c => `<div class="kv"><span><span class="swatch" style="background:${c.color};display:inline-block;margin-right:8px"></span>${esc(c.icon)} <b>${esc(c.name)}</b> <span class="badge" style="background:${c.color}1f;color:${c.color}">${esc(c.type)}</span></span><span><button class="btn ghost btn-xs" data-action="dup-builtin-category" data-builtin="${esc(c.originalName)}" title="Copy this built-in category">Duplicate</button> <button class="btn ghost btn-xs" data-action="edit-builtin-category" data-builtin="${esc(c.originalName)}" title="Edit name, type, icon, or color">Edit</button></span></div>`).join("")
+    : `<p class="note">No built-in categories match this filter.</p>`;
+}
+function customCategoryRowsHTML(){
+  const list = customCats();
+  const filtered = list.filter(c => categoryMatchesSettingsFilter(c, "custom"));
+  return filtered.length ? filtered.map(c => `<div class="kv"><span><span class="swatch" style="background:${c.color};display:inline-block;margin-right:8px"></span>${esc(c.icon||"📦")} <b>${esc(c.name)}</b> <span class="badge" style="background:${c.color}1f;color:${c.color}">${esc(c.type)}</span></span><span><button class="btn ghost btn-xs" data-action="dup-category" data-id="${c.id}" title="Copy this category and edit the copy">Duplicate</button> <button class="btn ghost btn-xs" data-action="edit-category" data-id="${c.id}" title="Edit name, type, icon, or color">Edit</button> <button class="btn danger-ghost btn-xs" data-action="del-category" data-id="${c.id}">Delete</button></span></div>`).join("")
+    : `<p class="note">${list.length ? "No custom categories match this filter." : "No custom categories yet. Add your own — e.g. “Coffee”, “Pet Care” or “Side Hustle” — and they'll appear in transaction, budget and import dropdowns."}</p>`;
+}
+function categoriesSettingsHTML(){
+  const titleStyle = "font-size:12px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);margin-bottom:8px";
+  const builtinSection = showBuiltinCategories() ? `<div><div style="${titleStyle}">Built-in</div>${builtinCategoryRowsHTML()}</div>` : "";
+  const customSection = showCustomCategories() ? `<div><div style="${titleStyle}">Custom</div>${customCategoryRowsHTML()}<hr class="sep"><button class="btn btn-sm" data-action="add-category">＋ Add category</button></div>` : "";
+  return `<div class="card" style="margin-bottom:16px"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap"><div style="flex:1;min-width:260px"><h3 style="margin-bottom:4px">🏷️ Categories</h3><div class="note">Use <b>Duplicate</b> to copy a category, or <b>Edit</b> to rename it / update its type, icon, or color. Renames update existing transactions, budgets, recurring bills, learned merchants, pending suggestions, and the offline categorization rules. Built-in duplicates become custom categories; only custom categories can be deleted. The internal Transfer category stays fixed.</div></div>${categoryFilterButtonsHTML()}</div><hr class="sep"><div class="grid-2eq" style="margin-bottom:0">${builtinSection}${customSection}</div></div>`;
+}
+function renameCategoryReferences(oldName, newName){
+  if(!oldName || !newName || oldName === newName) return;
+  state.transactions.forEach(t => { if(t.category === oldName) t.category = newName; });
+  state.budgets.forEach(b => { if(b.category === oldName) b.category = newName; });
+  (state.recurring || []).forEach(r => { if(r.category === oldName) r.category = newName; });
+  Object.values(state.merchantMemory || {}).forEach(m => { if(m && m.category === oldName) m.category = newName; });
+  (state.suggestions || []).forEach(sg => {
+    if(sg.currentCategory === oldName) sg.currentCategory = newName;
+    if(sg.suggestedCategory === oldName) sg.suggestedCategory = newName;
+    if(sg.finalCategory === oldName) sg.finalCategory = newName;
+    (sg.signals || []).forEach(sig => { if(sig && sig.category === oldName) sig.category = newName; });
+  });
+  (state.categorizationHistory || []).forEach(h => { if(h && h.category === oldName) h.category = newName; });
+}
+function openBuiltinCategoryModal(original){
+  if(!builtinCategoryOriginals().includes(original)) return;
+  openCategoryModal(effectiveBuiltinCategory(original), original);
+}
+function openCategoryModal(cat, builtinOriginal){
+  const isBuiltin = !!builtinOriginal;
   const c = cat || {name:"", type:"expense", icon:"📦", color:"#0f766e"};
   openModal(`
     <button class="modal-x" data-action="close-modal">✕</button>
-    <h3>${cat ? "Edit Category" : "Add Custom Category"}</h3>
-    <p class="msub">Custom categories appear everywhere: transactions, budgets, bills and imports. The importer can even create them for you from a bank CSV.</p>
-    <form id="categoryForm" data-id="${cat ? c.id : ""}">
+    <h3>${isBuiltin ? "Edit Built-in Category" : (cat ? "Edit Category" : "Add Custom Category")}</h3>
+    <p class="msub">${isBuiltin ? "Edit this built-in category's name, type, icon, or color. A rename updates your existing transactions, budgets, bills, learned merchants, pending suggestions, and offline categorization rules." : "Custom categories appear everywhere: transactions, budgets, bills and imports. The importer can even create them for you from a bank CSV."}</p>
+    <form id="categoryForm" data-id="${cat && cat.id ? cat.id : ""}" data-builtin="${esc(builtinOriginal || "")}">
       <div class="form-grid">
         <div class="field full"><label>Category name</label><input class="inp" name="name" required maxlength="40" placeholder="e.g. Coffee" value="${esc(c.name)}"></div>
         <div class="field"><label>Type</label><select class="inp" name="type">
@@ -965,40 +1121,91 @@ function openCategoryModal(cat){
 }
 function handleCategorySubmit(form){
   const fd = new FormData(form);
-  const name = String(fd.get("name") || "").trim().replace(/\s+/g," ").slice(0,40);
+  const name = cleanCategoryName(fd.get("name"));
   if(!name){ toast("Please enter a category name."); return; }
   const id = form.dataset.id || "";
+  const builtinOriginal = form.dataset.builtin || "";
   const lower = name.toLowerCase();
-  if(Object.keys(CATEGORIES).some(c => c.toLowerCase() === lower)){ toast("That name is already a built-in category."); return; }
-  if(customCats().some(c => c.id !== id && String(c.name).trim().toLowerCase() === lower)){ toast("A custom category with that name already exists."); return; }
-  const data = {name:name, type:fd.get("type") || "expense", icon:String(fd.get("icon") || "📦").trim() || "📦", color:fd.get("color") || "#0f766e"};
-  if(id){
-    const c = customCats().find(x=>x.id===id);
-    if(c){
+  if(lower === "transfer"){ toast("“Transfer” is reserved for money moving between accounts."); return; }
+  const data = {name:name, type:validCategoryType(fd.get("type"), "expense"), icon:String(fd.get("icon") || "📦").trim() || "📦", color:fd.get("color") || "#0f766e"};
+  if(builtinOriginal){
+    if(!builtinCategoryOriginals().includes(builtinOriginal)){ toast("That built-in category no longer exists."); return; }
+    if(effectiveBuiltinCategories().some(c => c.originalName !== builtinOriginal && c.name.toLowerCase() === lower)){ toast("Another built-in category already uses that name."); return; }
+    if(customCats().some(c => String(c.name || "").trim().toLowerCase() === lower)){ toast("A custom category with that name already exists."); return; }
+    const current = effectiveBuiltinCategory(builtinOriginal);
+    const base = {name:builtinOriginal, type:BUILTIN_CATEGORY_TYPES[builtinOriginal], icon:CATEGORIES[builtinOriginal].icon, color:CATEGORIES[builtinOriginal].color};
+    if(!state.categoryOverrides || typeof state.categoryOverrides !== "object" || Array.isArray(state.categoryOverrides)) state.categoryOverrides = {};
+    if(data.name === base.name && data.type === base.type && data.icon === base.icon && String(data.color).toLowerCase() === String(base.color).toLowerCase()){
+      delete state.categoryOverrides[builtinOriginal];
+    } else {
+      state.categoryOverrides[builtinOriginal] = data;
+    }
+    renameCategoryReferences(current.name, name);
+    if(builtinOriginal !== current.name && builtinOriginal !== name && !customCats().some(c => String(c.name || "").trim().toLowerCase() === builtinOriginal.toLowerCase())){
+      renameCategoryReferences(builtinOriginal, name);
+    }
+    toast("Built-in category updated ✓");
+  } else {
+    if(effectiveBuiltinCategories().some(c => c.name.toLowerCase() === lower)){ toast("That name is already used by a built-in category."); return; }
+    if(customCats().some(c => c.id !== id && String(c.name).trim().toLowerCase() === lower)){ toast("A custom category with that name already exists."); return; }
+    if(id){
+      const c = customCats().find(x => x.id === id);
+      if(!c){ toast("That category no longer exists."); return; }
       const old = c.name;
       Object.assign(c, data);
-      if(old !== name){
-        state.transactions.forEach(t => { if(t.category === old) t.category = name; });
-        state.budgets.forEach(b => { if(b.category === old) b.category = name; });
-        (state.recurring||[]).forEach(r => { if(r.category === old) r.category = name; });
-      }
+      if(old !== name) renameCategoryReferences(old, name);
+      toast("Category updated ✓");
+    } else {
+      if(!Array.isArray(state.customCategories)) state.customCategories = [];
+      state.customCategories.push({id:uid(), ...data});
+      toast("Category added ✓");
     }
-    toast("Category updated ✓");
-  } else {
-    state.customCategories.push({id:uid(), ...data});
-    toast("Category added ✓");
   }
   saveState(); closeModal(); render();
+}
+function uniqueCategoryCopyName(baseName){
+  const base = cleanCategoryName(baseName) || "Category";
+  const taken = new Set(effectiveBuiltinCategories().map(c => String(c.name || "").trim().toLowerCase()));
+  customCats().forEach(c => taken.add(String(c.name || "").trim().toLowerCase()));
+  taken.add("transfer");
+  const makeName = (suffix) => (base.slice(0, Math.max(1, 40 - suffix.length)).trim() + suffix).slice(0, 40);
+  let name = makeName(" copy");
+  let n = 2;
+  while(taken.has(name.toLowerCase())) name = makeName(" copy " + (n++));
+  return name;
+}
+function duplicateCategoryById(id){
+  const list = customCats();
+  const idx = list.findIndex(x => x.id === id);
+  if(idx < 0) return;
+  const src = list[idx];
+  const name = uniqueCategoryCopyName(src.name);
+  const copy = {id:uid(), name:name, icon:src.icon || "📦", color:src.color || "#0f766e", type:src.type || "expense"};
+  state.customCategories.splice(idx + 1, 0, copy);
+  saveState(); render();
+  toast(`Duplicated as “${name}” — edit it below`);
+  openCategoryModal(copy);
+}
+function duplicateBuiltinCategory(original){
+  if(!builtinCategoryOriginals().includes(original)) return;
+  const src = effectiveBuiltinCategory(original);
+  const name = uniqueCategoryCopyName(src.name);
+  const copy = {id:uid(), name:name, icon:src.icon || "📦", color:src.color || "#0f766e", type:src.type || "expense"};
+  if(!Array.isArray(state.customCategories)) state.customCategories = [];
+  state.customCategories.push(copy);
+  saveState(); render();
+  toast(`Duplicated built-in “${src.name}” as “${name}” — edit it below`);
+  openCategoryModal(copy);
 }
 function deleteCategoryById(id){
   const c = customCats().find(x=>x.id===id);
   if(!c) return;
-  if(!confirm(`Delete custom category "${c.name}"? Transactions using it will move to Other Expense / Other Income.`)) return;
+  if(!confirm(`Delete custom category "${c.name}"? Transactions using it will move to the fallback category for their type.`)) return;
   state.transactions.forEach(t => {
-    if(t.category === c.name) t.category = t.type === "income" ? "Other Income" : "Other Expense";
+    if(t.category === c.name) t.category = fallbackCategoryName(t.type);
   });
   state.budgets = state.budgets.filter(b => b.category !== c.name);
-  (state.recurring||[]).forEach(r => { if(r.category === c.name) r.category = r.type === "income" ? "Other Income" : "Other Expense"; });
+  (state.recurring||[]).forEach(r => { if(r.category === c.name) r.category = fallbackCategoryName(r.type); });
   state.customCategories = customCats().filter(x=>x.id!==id);
   saveState(); render(); toast("Category deleted");
 }
@@ -1071,7 +1278,7 @@ function createTxFromRecurring(rec, dateISO){
     id: uid(), date: dateISO, description: rec.name,
     amount: Math.round((+rec.amount || 0) * 100) / 100,
     type: rec.type === "income" ? "income" : "expense",
-    category: rec.category || (rec.type === "income" ? "Other Income" : "Other Expense"),
+    category: rec.category || fallbackCategoryName(rec.type),
     accountId: rec.accountId, toAccountId: "",
     notes: rec.notes ? "Recurring • " + rec.notes : "Recurring bill"
   });
@@ -1385,9 +1592,9 @@ function keywordClassify(desc, type){
     ];
     for(const [cat, conf, words] of incRules){
       const hit = words.find(w => d.includes(w));
-      if(hit) return {category:cat, confidence:conf, evidence:["description contains “" + hit + "”"]};
+      if(hit) return {category:translateBuiltinCategoryName(cat), confidence:conf, evidence:["description contains “" + hit + "”"]};
     }
-    return {category:"Other Income", confidence:38, evidence:["no strong keyword match"]};
+    return {category:translateBuiltinCategoryName("Other Income"), confidence:38, evidence:["no strong keyword match"]};
   }
   const rules = [
     ["Subscriptions", 96, ["netflix", "spotify", "hulu", "disney+", "youtube premium", "icloud", "apple.com/bill"]],
@@ -1412,9 +1619,9 @@ function keywordClassify(desc, type){
   ];
   for(const [cat, conf, words] of rules){
     const hit = words.find(w => d.includes(w));
-    if(hit) return {category:cat, confidence:conf, evidence:["description contains “" + hit + "”"]};
+    if(hit) return {category:translateBuiltinCategoryName(cat), confidence:conf, evidence:["description contains “" + hit + "”"]};
   }
-  return {category:"Other Expense", confidence:38, evidence:["no strong keyword match"]};
+  return {category:translateBuiltinCategoryName("Other Expense"), confidence:38, evidence:["no strong keyword match"]};
 }
 function guessCategory(desc, type){ return keywordClassify(desc, type).category; }
 
@@ -2000,60 +2207,131 @@ function comparisonCard(title, sub, cur, base){
   const row = (label, c, b, inv) => `<div class="kv"><span>${label}</span><span style="text-align:right"><b>${money(c)}</b><br>${deltaInfo(c, b, inv)}</span></div>`;
   return `<div class="card"><h3>${title}</h3><p class="note" style="margin:-8px 0 6px">${sub}</p>${row("Income",cur.income,base.income,false)}${row("Expenses",cur.expense,base.expense,true)}${row("Net",cur.net,base.net,false)}</div>`;
 }
+function reportFilterValues(){
+  const f = reportFilters || {};
+  return {
+    account: f.account || "all",
+    accountType: ACCOUNT_TYPES.includes(f.accountType) ? f.accountType : "all",
+    date: ["range","month","ytd","year","prevyear","all"].includes(f.date) ? f.date : "range",
+    type: ["all","income","expense"].includes(f.type) ? f.type : "all",
+    category: (f.category && f.category !== "all" && allCategoryNames().includes(f.category)) ? f.category : "all"
+  };
+}
+function reportAccountScope(f){
+  if(f.account !== "all" && state.accounts.some(a=>a.id===f.account)) return {ids:new Set([f.account]), label:accountName(f.account), focused:false};
+  if(f.accountType !== "all") return {ids:new Set(state.accounts.filter(a=>a.type===f.accountType).map(a=>a.id)), label:f.accountType + " accounts", focused:false};
+  const fa = focusedAccount();
+  if(fa) return {ids:new Set([fa.id]), label:fa.name, focused:true};
+  return {ids:null, label:"All accounts", focused:false};
+}
+function reportPeriodMonths(f){
+  const ym = state.settings.viewMonth;
+  const yp = ymParts(ym);
+  const janDec = y => { const a=[]; for(let mm=1; mm<=12; mm++) a.push(y + "-" + pad(mm)); return a; };
+  if(f.date === "month") return [ym];
+  if(f.date === "ytd"){ const a=[]; for(let mm=1; mm<=yp.m; mm++) a.push(yp.y + "-" + pad(mm)); return a; }
+  if(f.date === "year") return janDec(yp.y);
+  if(f.date === "prevyear") return janDec(yp.y - 1);
+  if(f.date === "all"){
+    let earliest = ym;
+    (state.transactions || []).forEach(t => { const m = String(t.date || "").slice(0,7); if(/^\d{4}-\d{2}$/.test(m) && m < earliest) earliest = m; });
+    const a = [];
+    let cur = earliest;
+    while(cur <= ym && a.length < 240){ a.push(cur); cur = addMonths(cur, 1); }
+    return a.length ? a : [ym];
+  }
+  return trailingMonths(ym, reportRange || 6);
+}
+function reportPeriodLabel(months){
+  if(!months || !months.length) return "";
+  if(months.length === 1) return monthLabel(months[0]);
+  const first = months[0], last = months[months.length - 1];
+  if(first.slice(5) === "01" && last.slice(5) === "12" && first.slice(0,4) === last.slice(0,4)) return first.slice(0,4);
+  if(first.slice(0,4) === last.slice(0,4)) return monthShort(first) + " – " + monthShort(last) + " " + last.slice(0,4);
+  return monthShort(first) + " " + first.slice(0,4) + " – " + monthShort(last) + " " + last.slice(0,4);
+}
+function reportsFilterCardHTML(f, scopeInfo, periodLabel, summary){
+  const ym = state.settings.viewMonth;
+  const yp = ymParts(ym);
+  const cats = ["all", ...allCategoryNames()];
+  const opt = (v,label,cur) => `<option value="${esc(v)}" ${cur === v ? "selected" : ""}>${esc(label)}</option>`;
+  return `<div class="card"><h3>🔎 Report Filters</h3>
+    <div class="field"><label>Account</label><select class="inp" id="rptAccount">${opt("all","All accounts",f.account)}${state.accounts.map(a=>opt(a.id, a.name + (a.last4 ? " ••" + a.last4 : ""), f.account)).join("")}</select></div>
+    <div class="field"><label>Account type</label><select class="inp" id="rptAccountType">${opt("all","All account types",f.accountType)}${ACCOUNT_TYPES.map(t=>opt(t,t,f.accountType)).join("")}</select></div>
+    <div class="field"><label>Date</label><select class="inp" id="rptDate">${opt("range","Trailing " + (reportRange || 6) + " months",f.date)}${opt("month",monthLabel(ym) + " only",f.date)}${opt("ytd","Year to date (" + yp.y + ")",f.date)}${opt("year","Full year (" + yp.y + ")",f.date)}${opt("prevyear","Previous year (" + (yp.y - 1) + ")",f.date)}${opt("all","All time",f.date)}</select></div>
+    <div class="field"><label>Income / Expense</label><select class="inp" id="rptType">${opt("all","All — income & expenses",f.type)}${opt("income","Income only",f.type)}${opt("expense","Expenses only",f.type)}</select></div>
+    <div class="field"><label>Category</label><select class="inp" id="rptCategory">${cats.map(c=>opt(c, c === "all" ? "All categories" : c, f.category)).join("")}</select></div>
+    <hr class="sep">
+    <div class="kv"><span>Showing</span><b style="text-align:right;font-size:12px">${esc(summary)}</b></div>
+    ${scopeInfo.focused ? `<p class="note" style="margin-top:8px">Your dashboard account focus is applied. Pick an account or account type above to override it here.</p>` : ""}
+    <button class="btn ghost btn-sm" data-action="clear-report-filters" style="width:100%;justify-content:center;margin-top:10px">Clear filters</button>
+    <p class="note" style="margin-top:10px">Comparisons stay anchored to the top-picker month (${monthLabel(ym)}). Date controls the trend chart, monthly table, and averages.</p>
+  </div>`;
+}
 function reportsHTML(){
   const ym = state.settings.viewMonth;
-  const range = reportRange || 6;
-  const months = [];
-  for(let i=range-1;i>=0;i--) months.push(addMonths(ym,-i));
-  const fa = focusedAccount();
-  const cur = monthTotals(ym, focusAccountId);
-  const prev = monthTotals(addMonths(ym,-1), focusAccountId);
-  const lastYear = monthTotals(addMonths(ym,-12), focusAccountId);
-  const prior3 = [-1,-2,-3].map(o => monthTotals(addMonths(ym,o), focusAccountId));
-  const avgOf = (arr, key) => arr.reduce((s,t)=>s+t[key],0) / Math.max(1,arr.length);
-  const avg3 = {income:avgOf(prior3,"income"), expense:avgOf(prior3,"expense"), net:avgOf(prior3,"net")};
-  const rangeTotals = months.map(m => monthTotals(m, focusAccountId));
-  const avgInc = avgOf(rangeTotals,"income"), avgExp = avgOf(rangeTotals,"expense");
   const yp = ymParts(ym);
+  const f = reportFilterValues();
+  const scopeInfo = reportAccountScope(f);
+  const scope = scopeInfo.ids;
+  const months = reportPeriodMonths(f);
+  const periodLabel = reportPeriodLabel(months);
+  const mt = m => monthTotalsForScope(m, scope, f.type, f.category);
+  const cur = mt(ym);
+  const prev = mt(addMonths(ym,-1));
+  const lastYear = mt(addMonths(ym,-12));
+  const prior3 = [-1,-2,-3].map(o => mt(addMonths(ym,o)));
+  const avgOf = (arr, key) => arr.reduce((s2,t)=>s2+t[key],0) / Math.max(1,arr.length);
+  const avg3 = {income:avgOf(prior3,"income"), expense:avgOf(prior3,"expense"), net:avgOf(prior3,"net")};
+  const rangeTotals = months.map(mt);
+  const avgInc = avgOf(rangeTotals,"income"), avgExp = avgOf(rangeTotals,"expense");
   let ytd = {income:0, expense:0};
-  for(let mm=1; mm<=yp.m; mm++){ const t = monthTotals(yp.y + "-" + pad(mm), focusAccountId); ytd.income += t.income; ytd.expense += t.expense; }
+  for(let mm=1; mm<=yp.m; mm++){ const t = mt(yp.y + "-" + pad(mm)); ytd.income += t.income; ytd.expense += t.expense; }
   const rows = [...months].reverse().map(m => {
-    const t = monthTotals(m, focusAccountId);
+    const t = mt(m);
     return `<tr class="drillable" data-action="drill-month" data-ym="${m}" data-type="all" title="View ${monthLabel(m)} transactions" style="cursor:pointer"><td style="font-weight:600">${monthLabel(m)}</td><td class="pos" style="font-weight:600">${money(t.income)}</td><td class="neg" style="font-weight:600">${money(t.expense)}</td>
       <td style="font-weight:700;color:${t.net>=0?"var(--accent)":"var(--danger)"}">${signedMoney(t.net)}</td>
       <td>${t.income>0 ? t.rate.toFixed(1)+"%" : "—"}</td></tr>`;
   }).join("");
+  const direction = f.type === "income" ? "income" : "expense";
   const curMap = {}, prevMap = {};
-  expensesByCategory(ym, focusAccountId).forEach(c => curMap[c.label] = c.value);
-  expensesByCategory(addMonths(ym,-1), focusAccountId).forEach(c => prevMap[c.label] = c.value);
+  categoryBreakdown(ym, scope, direction, f.category).forEach(c => curMap[c.label] = c.value);
+  categoryBreakdown(addMonths(ym,-1), scope, direction, f.category).forEach(c => prevMap[c.label] = c.value);
   const union = [...new Set([...Object.keys(curMap), ...Object.keys(prevMap)])]
     .sort((a,b) => (curMap[b]||0) - (curMap[a]||0));
-  const totalExp = union.reduce((s,c)=>s+(curMap[c]||0),0);
+  const totalDir = union.reduce((s2,c)=>s2+(curMap[c]||0),0);
   const catRows = union.map(label => {
     const cv = curMap[label] || 0, pv = prevMap[label] || 0;
     const m = catMeta(label);
-    return `<tr class="drillable" data-action="drill-category" data-ym="${ym}" data-cat="${esc(label)}" title="View ${esc(label)} expenses" style="cursor:pointer"><td><span class="swatch" style="background:${m.color};display:inline-block;margin-right:8px"></span>${m.icon} <b>${esc(label)}</b></td>
-      <td style="font-weight:650">${money(cv)}</td><td class="muted">${money(pv)}</td><td>${deltaInfo(cv, pv, true)}</td>
-      <td class="muted">${totalExp>0 ? (cv/totalExp*100).toFixed(1)+"%" : "—"}</td></tr>`;
+    return `<tr class="drillable" data-action="drill-category" data-ym="${ym}" data-cat="${esc(label)}" title="View ${esc(label)} ${direction}" style="cursor:pointer"><td><span class="swatch" style="background:${m.color};display:inline-block;margin-right:8px"></span>${m.icon} <b>${esc(label)}</b></td>
+      <td style="font-weight:650">${money(cv)}</td><td class="muted">${money(pv)}</td><td>${deltaInfo(cv, pv, direction === "expense")}</td>
+      <td class="muted">${totalDir>0 ? (cv/totalDir*100).toFixed(1)+"%" : "—"}</td></tr>`;
   }).join("");
   const merchMap = {};
-  for(const t of state.transactions) if(t.type==="expense" && inMonth(t,ym)) merchMap[t.description] = (merchMap[t.description]||0) + t.amount;
+  for(const t of state.transactions){
+    if(t.type !== direction || !inMonth(t,ym)) continue;
+    if(scope && !scope.has(t.accountId)) continue;
+    if(f.category !== "all" && t.category !== f.category) continue;
+    merchMap[t.description] = (merchMap[t.description] || 0) + t.amount;
+  }
   const merch = Object.entries(merchMap).map(([k,v])=>({k,v})).sort((a,b)=>b.v-a.v).slice(0,6);
-  const merchRows = merch.map((m,i)=>`<div class="kv drillable" data-action="drill-search" data-q="${esc(m.k)}" data-type="expense" data-ym="${ym}" title="View these transactions" style="cursor:pointer"><span><span class="muted">${i+1}.</span> ${esc(m.k)}</span><b>${money(m.v)}</b></div>`).join("");
-  const catsNow = expensesByCategory(ym);
-  return `
+  const merchRows = merch.map((m,i)=>`<div class="kv drillable" data-action="drill-search" data-q="${esc(m.k)}" data-type="${direction}" data-ym="${ym}" title="View these transactions" style="cursor:pointer"><span><span class="muted">${i+1}.</span> ${esc(m.k)}</span><b>${money(m.v)}</b></div>`).join("");
+  const catsNow = categoryBreakdown(ym, scope, direction, f.category);
+  const topTotal = direction === "income" ? cur.income : cur.expense;
+  const summary = [scopeInfo.label, periodLabel, f.type === "all" ? "Income & expenses" : (f.type === "income" ? "Income only" : "Expenses only"), f.category === "all" ? "All categories" : f.category].join(" · ");
+  const main = `
   <div style="display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap">
     <div style="flex:1;min-width:220px"><h2 class="sec">Reports &amp; Comparisons</h2>
-    <p class="sec-sub">Income and spending over time — ${monthLabel(ym)} vs. previous month, last year and your recent average.${fa ? ` Showing only <b>${esc(fa.name)}</b>.` : ""}</p></div>
+    <p class="sec-sub">Income and spending over time — ${monthLabel(ym)} vs. previous month, last year and your recent average.<br>Filtered: <b>${esc(summary)}</b>.</p></div>
     <div style="display:flex;gap:8px;align-items:center">
       <span class="muted" style="font-size:13px;font-weight:600">Trend range</span>
-      <button class="btn ${range===6?"":"ghost"} btn-sm" data-action="report-range" data-months="6">6 months</button>
-      <button class="btn ${range===12?"":"ghost"} btn-sm" data-action="report-range" data-months="12">12 months</button>
+      <button class="btn ${f.date === "range" && reportRange === 6 ? "" : "ghost"} btn-sm" data-action="report-range" data-months="6">6 months</button>
+      <button class="btn ${f.date === "range" && reportRange === 12 ? "" : "ghost"} btn-sm" data-action="report-range" data-months="12">12 months</button>
     </div>
   </div>
   <div class="grid-stats">
-    <div class="card stat"><span class="lbl">Avg. Monthly Income (${range} mo)</span><div class="val pos" style="font-size:23px">${money(avgInc)}</div><div class="sub">Trailing ${range} months to ${monthShort(ym)}</div></div>
-    <div class="card stat"><span class="lbl">Avg. Monthly Expenses (${range} mo)</span><div class="val neg" style="font-size:23px">${money(avgExp)}</div><div class="sub">Trailing ${range} months to ${monthShort(ym)}</div></div>
+    <div class="card stat"><span class="lbl">Avg. Monthly Income (${months.length} mo)</span><div class="val pos" style="font-size:23px">${money(avgInc)}</div><div class="sub">Period: ${esc(periodLabel)}</div></div>
+    <div class="card stat"><span class="lbl">Avg. Monthly Expenses (${months.length} mo)</span><div class="val neg" style="font-size:23px">${money(avgExp)}</div><div class="sub">Period: ${esc(periodLabel)}</div></div>
     <div class="card stat"><span class="lbl">Year-to-Date Income (${yp.y})</span><div class="val pos" style="font-size:23px">${money(ytd.income)}</div><div class="sub">Jan – ${monthShort(ym)} ${yp.y}</div></div>
     <div class="card stat"><span class="lbl">Year-to-Date Net (${yp.y})</span><div class="val" style="font-size:23px;color:${ytd.income-ytd.expense>=0?"var(--accent)":"var(--danger)"}">${signedMoney(ytd.income-ytd.expense)}</div><div class="sub">${ytd.income>0 ? ((ytd.income-ytd.expense)/ytd.income*100).toFixed(1)+"% saved YTD" : "No income yet this year"}</div></div>
   </div>
@@ -2062,20 +2340,19 @@ function reportsHTML(){
     ${comparisonCard("🆚 vs. Same Month Last Year", "Compared with " + monthLabel(addMonths(ym,-12)), cur, lastYear)}
     ${comparisonCard("🆚 vs. Prior 3-Month Average", "Average of the 3 months before " + monthShort(ym), cur, avg3)}
   </div>
-  <div class="card" style="margin-bottom:16px"><h3>Income vs. Expenses — Last ${range} Months</h3>${cashflowChart(ym, range, focusAccountId)}</div>
+  <div class="card" style="margin-bottom:16px"><h3>${f.type === "income" ? "Income" : f.type === "expense" ? "Expenses" : "Income vs. Expenses"} — ${esc(periodLabel)}</h3>${cashflowChartMonths(months, scope, f.type, f.category)}</div>
   <div class="grid-2eq">
-    <div class="card"><h3>Monthly Trend — Last ${range} Months</h3>
+    <div class="card"><h3>Monthly Trend — ${esc(periodLabel)}</h3>
       <table class="tbl"><thead><tr><th>Month</th><th>Income</th><th>Expenses</th><th>Net</th><th>Save rate</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <div class="card"><h3>Top Spending — ${monthShort(ym)}</h3>${merch.length ? merchRows : `<div class="empty">No expenses this month.</div>`}
+    <div class="card"><h3>${direction === "income" ? "Top Income" : "Top Spending"} — ${monthShort(ym)}</h3>${merch.length ? merchRows : `<div class="empty">No ${direction === "income" ? "income" : "expenses"} this month.</div>`}
       <hr class="sep"><div class="kv"><span>Biggest category</span><b>${catsNow[0] ? esc(catsNow[0].label)+" · "+money(catsNow[0].value) : "—"}</b></div>
-      <div class="kv"><span>Total expenses</span><b>${money(cur.expense)}</b></div>
-      <div class="kv"><span>Daily average (est.)</span><b>${money(cur.expense/30)}</b></div></div>
+      <div class="kv"><span>${direction === "income" ? "Total income" : "Total expenses"}</span><b>${money(topTotal)}</b></div>
+      <div class="kv"><span>Daily average (est.)</span><b>${money(topTotal/30)}</b></div></div>
   </div>
-  <div class="card"><h3>Spending Change by Category — ${monthShort(ym)} vs. ${monthShort(addMonths(ym,-1))}</h3>
-    ${union.length ? `<table class="tbl"><thead><tr><th>Category</th><th>This month</th><th>Last month</th><th>Change</th><th>Share</th></tr></thead><tbody>${catRows}</tbody></table>` : `<div class="empty">No expenses recorded for this month.</div>`}</div>`;
+  <div class="card"><h3>${direction === "income" ? "Income Change by Category" : "Spending Change by Category"} — ${monthShort(ym)} vs. ${monthShort(addMonths(ym,-1))}</h3>
+    ${union.length ? `<table class="tbl"><thead><tr><th>Category</th><th>This month</th><th>Last month</th><th>Change</th><th>Share</th></tr></thead><tbody>${catRows}</tbody></table>` : `<div class="empty">No ${direction === "income" ? "income" : "expenses"} recorded for this month.</div>`}</div>`;
+  return `<div class="reports-layout"><div style="min-width:0">${main}</div><aside class="reports-aside">${reportsFilterCardHTML(f, scopeInfo, periodLabel, summary)}</aside></div>`;
 }
-
-
 
 /* ================= V3: AI categorization agents ================= */
 function aiSettings(){
@@ -2175,7 +2452,7 @@ function brandAliasSignal(desc, type){
     {re:/\bUBER\b/, cat:"Transport", conf:74, label:"Uber (ride vs. eats is ambiguous)"}
   ];
   for(const r of rules){
-    if(r.re.test(up)) return {agent:"Brand Alias Agent", icon:"🏷️", category:r.cat, confidence:r.conf, weight:1.2, reason:"recognises " + r.label};
+    if(r.re.test(up)) return {agent:"Brand Alias Agent", icon:"🏷️", category:translateBuiltinCategoryName(r.cat), confidence:r.conf, weight:1.2, reason:"recognises " + r.label};
   }
   return null;
 }
@@ -2204,13 +2481,13 @@ function accountContextSignal(input){
   if(!acc) return null;
   const d = String(input.description || "").toLowerCase();
   if(input.type === "income" && /\b(payroll|direct deposit|salary)\b/.test(d))
-    return {agent:"Account Context Agent", icon:"🏦", category:"Salary", confidence:89, weight:0.75, reason:"payroll-style income landing in " + acc.name};
+    return {agent:"Account Context Agent", icon:"🏦", category:translateBuiltinCategoryName("Salary"), confidence:89, weight:0.75, reason:"payroll-style income landing in " + acc.name};
   if(input.type === "income" && /\b(dividend|interest)\b/.test(d) && (acc.type === "Investment" || acc.type === "Savings"))
-    return {agent:"Account Context Agent", icon:"🏦", category:"Dividends", confidence:90, weight:0.75, reason:"investment-style income in your " + acc.type.toLowerCase() + " account"};
+    return {agent:"Account Context Agent", icon:"🏦", category:translateBuiltinCategoryName("Dividends"), confidence:90, weight:0.75, reason:"investment-style income in your " + acc.type.toLowerCase() + " account"};
   if(input.type === "expense" && /\b(airline|hotel|airbnb|expedia|flight)\b/.test(d))
-    return {agent:"Account Context Agent", icon:"🏦", category:"Travel", confidence:80, weight:0.75, reason:"travel-type spend on " + acc.name};
+    return {agent:"Account Context Agent", icon:"🏦", category:translateBuiltinCategoryName("Travel"), confidence:80, weight:0.75, reason:"travel-type spend on " + acc.name};
   if(input.type === "expense" && /\b(restaurant|cafe|coffee|starbucks|chipotle|mcdonald)/.test(d))
-    return {agent:"Account Context Agent", icon:"🏦", category:"Dining", confidence:78, weight:0.75, reason:"food & drink spend on " + acc.name};
+    return {agent:"Account Context Agent", icon:"🏦", category:translateBuiltinCategoryName("Dining"), confidence:78, weight:0.75, reason:"food & drink spend on " + acc.name};
   return null;
 }
 function classifyTransaction(input){
@@ -2226,7 +2503,7 @@ function classifyTransaction(input){
   const mem = lookupMerchantMemory(input.description);
   if(mem && mem.entry.category && (mem.entry.type === "both" || !mem.entry.type || mem.entry.type === input.type)){
     let conf = Math.round((84 + Math.min(12, (mem.entry.confirmedCount || 0) * 2) + Math.min(4, mem.entry.count || 0)) * mem.spec);
-    if(String(mem.entry.category).startsWith("Other")) conf = Math.min(conf, 68);
+    if(isOtherCategoryName(mem.entry.category)) conf = Math.min(conf, 68);
     signals.push({agent:"Merchant Memory Agent", icon:"🧠", category:mem.entry.category, confidence:Math.min(98, conf), weight:1.5,
       reason:"you've confirmed “" + (mem.entry.displayName || key) + "” as " + mem.entry.category + " " + (mem.entry.confirmedCount || 0) + "× (" + mem.label + ")"});
   }
@@ -2253,7 +2530,7 @@ function classifyTransaction(input){
   }
   let confidence = Math.round(best.score);
   if(secondScore && best.score - secondScore < 7) confidence = Math.min(confidence, 68);
-  if(String(best.category).startsWith("Other")) confidence = Math.min(confidence, 62);
+  if(isOtherCategoryName(best.category)) confidence = Math.min(confidence, 62);
   const sorted = [...signals].sort((a,b) => b.confidence - a.confidence);
   return {
     category: best.category, confidence: confidence, signals: sorted,
@@ -2267,7 +2544,7 @@ function shouldQueueSuggestion(currentCategory, classification, source){
   if(source === "import") return true;
   // Historical scans: stay quiet about already-sensible categories to avoid queue flood.
   if(classification.category !== currentCategory) return true;
-  if(String(classification.category).startsWith("Other")) return true;
+  if(isOtherCategoryName(classification.category)) return true;
   return classification.confidence < 70;
 }
 function createSuggestionForTx(tx, classification, source){
@@ -2529,7 +2806,19 @@ function totalsForRange(range, accountId){
   return {income:income, expense:expense, net:income-expense, rate: income > 0 ? ((income-expense)/income)*100 : 0};
 }
 let focusAccountId = null;
+let dashboardAccountType = "all";
 function focusedAccount(){ return state.accounts.find(a => a.id === focusAccountId) || null; }
+function dashboardAccountTypeFilter(){ return ACCOUNT_TYPES.includes(dashboardAccountType) ? dashboardAccountType : "all"; }
+function dashboardAccounts(){
+  const f = dashboardAccountTypeFilter();
+  return f === "all" ? state.accounts.slice() : state.accounts.filter(a => a.type === f);
+}
+function dashboardAccountScope(){
+  const fa = focusedAccount();
+  if(fa) return new Set([fa.id]);
+  const f = dashboardAccountTypeFilter();
+  return f === "all" ? null : new Set(state.accounts.filter(a => a.type === f).map(a => a.id));
+}
 function drillToTransactions(opts){
   opts = opts || {};
   // Drill-downs only set Transactions filters — they must NOT move the global
@@ -2667,7 +2956,7 @@ function accountOptions(selected){
 }
 function openTxModal(tx){
   editingTxId = tx ? tx.id : null;
-  const t = tx || {type:"expense", category:"Groceries", date:toISODate(new Date()), description:"", amount:"", accountId:(state.accounts[0]||{}).id||"", toAccountId:(state.accounts[1]||{}).id||"", notes:""};
+  const t = tx || {type:"expense", category:effectiveBuiltinName("Groceries"), date:toISODate(new Date()), description:"", amount:"", accountId:(state.accounts[0]||{}).id||"", toAccountId:(state.accounts[1]||{}).id||"", notes:""};
   openModal(`
     <button class="modal-x" data-action="close-modal">✕</button>
     <h3>${tx ? "Edit Transaction" : "Add Transaction"}</h3>
@@ -2781,7 +3070,7 @@ function openBudgetModal(cat){
   // Preselect the right category for a new budget
   if(!existing){
     const sel = $("#budgetForm select[name=category]");
-    const firstFree = EXPENSE_CATS.find(c=>!used.has(c)) || "Groceries";
+    const firstFree = categoryNamesForType("expense").find(c=>!used.has(c)) || fallbackCategoryName("expense");
     sel.value = firstFree;
   }
 }
@@ -2899,14 +3188,19 @@ document.addEventListener("click", e => {
     const r=(state.recurring||[]).find(x=>x.id===id);
     if(r){ r.active = !r.active; saveState(); render(); toast(r.active ? `${r.name} resumed ✓` : `${r.name} paused`); }
   }
+  else if(action === "category-filter"){ categorySettingsFilter = ["all","custom","builtin","income","expense"].includes(el.dataset.filter) ? el.dataset.filter : "all"; render(); }
   else if(action === "add-category") openCategoryModal(null);
+  else if(action === "dup-category") duplicateCategoryById(id);
+  else if(action === "dup-builtin-category") duplicateBuiltinCategory(el.dataset.builtin || id);
+  else if(action === "edit-builtin-category") openBuiltinCategoryModal(el.dataset.builtin || id);
   else if(action === "edit-category"){ const c=customCats().find(x=>x.id===id); if(c) openCategoryModal(c); }
   else if(action === "del-category") deleteCategoryById(id);
   else if(action === "import-csv"){ const f=$("#importCsvFile"); if(f) f.click(); }
   else if(action === "import-pdf"){ const f=$("#importPdfFile"); if(f) f.click(); }
   else if(action === "import-confirm") confirmImport();
   else if(action === "import-cancel"){ pendingImport = null; closeModal(); }
-  else if(action === "report-range"){ reportRange = parseInt(el.dataset.months,10) || 6; render(); }
+  else if(action === "report-range"){ reportRange = parseInt(el.dataset.months,10) || 6; reportFilters.date = "range"; render(); }
+  else if(action === "clear-report-filters"){ reportFilters = {account:"all", accountType:"all", date:"range", type:"all", category:"all"}; render(); }
   else if(action === "scan-ai"){
     const res = scanTransactionsForReview();
     saveState(); render();
@@ -2973,7 +3267,7 @@ document.addEventListener("click", e => {
     if(confirm("Start completely fresh? This deletes ALL accounts and transactions. This cannot be undone.")){
       state = {
         accounts:[{id:uid(), name:"Main Checking", type:"Checking", openingBalance:0, institution:"", last4:"", color:"#2563eb"}],
-        transactions:[], budgets:[], customCategories:[], recurring:[], merchantMemory:{}, suggestions:[], categorizationHistory:[],
+        transactions:[], budgets:[], customCategories:[], categoryOverrides:{}, recurring:[], merchantMemory:{}, suggestions:[], categorizationHistory:[],
         goals:[{id:uid(), name:"Emergency Fund", target:10000, current:0, deadline:"", color:"#0f766e", icon:"🛟"}],
         settings:{userName: state.settings.userName || "Alex Morgan", currency:"$", viewMonth:ymOf(new Date()), welcome:false, ai:{enabled:true, learning:true, autoThreshold:85, scanOnImport:true}}
       };
@@ -3150,6 +3444,17 @@ document.addEventListener("change", e => {
   if(e.target.id === "monthInput" && e.target.value){
     state.settings.viewMonth = e.target.value; saveState(); render();
   }
+  else if(e.target.id === "dashAccountTypeFilter"){
+    dashboardAccountType = e.target.value;
+    const faNow = focusedAccount();
+    if(faNow && dashboardAccountType !== "all" && faNow.type !== dashboardAccountType){ focusAccountId = null; filters.account = "all"; }
+    render();
+  }
+  else if(e.target.id === "rptAccount"){ reportFilters.account = e.target.value; render(); }
+  else if(e.target.id === "rptAccountType"){ reportFilters.accountType = e.target.value; render(); }
+  else if(e.target.id === "rptDate"){ reportFilters.date = e.target.value; render(); }
+  else if(e.target.id === "rptType"){ reportFilters.type = e.target.value; render(); }
+  else if(e.target.id === "rptCategory"){ reportFilters.category = e.target.value; render(); }
   else if(e.target.id === "fType"){ filters.type = e.target.value; render(); }
   else if(e.target.id === "fCategory"){ filters.category = e.target.value; render(); }
   else if(e.target.id === "fAccount"){ filters.account = e.target.value; render(); }
@@ -3163,6 +3468,7 @@ document.addEventListener("change", e => {
         const parsed = JSON.parse(reader.result);
         if(!parsed || !Array.isArray(parsed.transactions) || !Array.isArray(parsed.accounts)) throw new Error("bad file");
         state = parsed;
+        normalizeState();
         if(!state.settings) state.settings = {userName:"Alex Morgan", currency:"$", viewMonth:ymOf(new Date()), welcome:false};
         if(!state.budgets) state.budgets = [];
         if(!state.goals) state.goals = [];
