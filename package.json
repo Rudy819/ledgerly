@@ -1,6 +1,6 @@
 {
   "name": "ledgerly-personal-finance",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Ledgerly — a local-first Personal Finance desktop app (dashboard, accounts, budgets, goals, reports). All data stays on your device.",
   "main": "main.js",
   "author": "Ledgerly",

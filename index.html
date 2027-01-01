@@ -134,6 +134,15 @@ input,select,textarea{font-family:inherit;font-size:14px}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
 .form-grid .full{grid-column:1 / -1}
 .modal-foot{display:flex;justify-content:flex-end;gap:9px;padding:14px 0 16px;border-top:1px solid var(--border);margin-top:4px}
+.updates-head{text-align:center;margin:2px 18px 14px}
+.updates-icon{font-size:36px;line-height:1}
+.updates-title{font-size:13px;font-weight:700;color:var(--accent);letter-spacing:.6px;text-transform:uppercase;margin-top:6px}
+.updates-head h3{margin-top:2px}
+.updates-group h4{font-size:13px;color:var(--accent);margin:14px 0 2px}
+.updates-group ul{margin:4px 0 6px 18px;font-size:13.5px;line-height:1.55;color:var(--text)}
+.updates-group li{margin-bottom:5px}
+@keyframes modalIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.modal{animation:modalIn .18s ease}
 .seg{display:flex;background:#eef2f6;border-radius:11px;padding:4px;gap:4px;margin-bottom:16px}
 .seg button{flex:1;border:0;background:transparent;padding:9px;border-radius:8px;font-weight:600;font-size:14px;color:var(--muted)}
 .seg button.on-expense{background:#fff;color:var(--danger);box-shadow:0 1px 3px rgba(0,0,0,.1)}
@@ -201,7 +210,7 @@ tr.drillable:hover td{background:#f0fdf9}
   <aside class="sidebar">
     <div class="logo">
       <div class="logo-icon">💰</div>
-      <div><div class="logo-name">Ledgerly</div><div class="logo-sub">Personal Finance</div><div class="logo-ver" id="appVersion" title="Ledgerly version 1.8.0">v1.8.0</div></div>
+      <div><div class="logo-name">Ledgerly</div><div class="logo-sub">Personal Finance</div><div class="logo-ver" id="appVersion" title="Ledgerly version 1.8.1">v1.8.1</div></div>
     </div>
     <div class="networth">
       <div class="lbl">Net Worth</div>
@@ -337,6 +346,65 @@ function catMeta(c){
 
 /* ================= Storage ================= */
 const STORE_KEY = "ledgerly_finance_v1";
+
+/* ================= App version & "What's new" splash ================= */
+const APP_VERSION = "1.8.1";
+const APP_CHANGELOG = {
+  "1.8.1": [
+    "🎉 New: an Updates splash like this one, shown once after each app update to tell you what's new.",
+    "💳 Credit-card rewards are now checked against each issuer's own website (CreditCards.com is the backup source), with the check date and live Verify at issuer links on every rewards card.",
+    "✅ Verification fixes during that check: Bank of America Travel Rewards corrected to 1.5 pts on all purchases + 3 pts via BofA Travel, Southwest checked bags corrected to a free first bag, plus updated rates/caps for Sapphire, Citi, U.S. Bank Cash+, Costco and more.",
+    "🏷️ The app version (v1.8.1) is now shown at the top of the left sidebar."
+  ],
+  "1.8.0": [
+    "🗂️ Built-in categories can now be edited and duplicated too, in a unified Categories card with an All/Custom/Built-in/Income/Expense filter.",
+    "📊 Dashboard gained an account-type filter for balances, charts and budgets.",
+    "📈 Reports gained a right-side filter card: account, account type, date, income/expense and category.",
+    "💳 Smarter rewards detection for Bank of America (including Customized Cash) and Chase Freedom Unlimited/Flex cards."
+  ],
+  "1.7.1": [
+    "🗂️ Custom categories gained Duplicate and Edit, with renames applied automatically to transactions, budgets and recurring bills."
+  ],
+  "1.7.0": [
+    "🏦 New account fields: Savings APY, Credit Card APR + credit limit, and Loan APR, term (months) and minimum payment."
+  ]
+};
+let updatesSplashOpen = false;
+function compareVersions(a, b){
+  const pa = String(a || "0").split(".").map(n => parseInt(n, 10) || 0);
+  const pb = String(b || "0").split(".").map(n => parseInt(n, 10) || 0);
+  for(let i = 0; i < Math.max(pa.length, pb.length); i++){
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if(d) return d;
+  }
+  return 0;
+}
+function pendingUpdateVersions(){
+  const seen = (state && state.settings && state.settings.changelogSeenVersion) || "";
+  return Object.keys(APP_CHANGELOG)
+    .filter(v => compareVersions(v, seen) > 0 && compareVersions(v, APP_VERSION) <= 0)
+    .sort((x, y) => compareVersions(y, x));
+}
+function updatesSplashHTML(versions){
+  const groups = versions.map(v => `<div class="updates-group"><h4>Version ${esc(v)}</h4><ul>${(APP_CHANGELOG[v] || []).map(item => `<li>${esc(item)}</li>`).join("")}</ul></div>`).join("");
+  return `<button class="modal-x" data-action="dismiss-updates" title="Close">✕</button>
+    <div class="updates-head"><div class="updates-icon">💰</div>
+    <div class="updates-title">Ledgerly v${esc(APP_VERSION)}</div>
+    <h3>🎉 What's new</h3>
+    <p class="msub" style="margin-bottom:4px">Thanks for updating — here's what changed in this version.</p></div>
+    ${groups}
+    <div class="modal-foot"><button type="button" class="btn" data-action="dismiss-updates">Got it</button></div>`;
+}
+function showUpdatesSplash(force){
+  const versions = force ? [APP_VERSION] : pendingUpdateVersions();
+  if(!versions.length || !APP_CHANGELOG[versions[0]]) return false;
+  updatesSplashOpen = true;
+  openModal(updatesSplashHTML(versions));
+  return true;
+}
+function maybeShowUpdateSplash(){
+  if(pendingUpdateVersions().length) showUpdatesSplash(false);
+}
 let memoryStore = null;
 function storageGet(){
   try{ const v = localStorage.getItem(STORE_KEY); if(v) return v; }catch(e){}
@@ -442,7 +510,7 @@ function seedState(){
     merchantMemory: demoMemory,
     suggestions: demoSuggestions,
     categorizationHistory: [],
-    settings: {userName:"Alex Morgan", currency:"$", viewMonth:ymOf(now), welcome:true}
+    settings: {userName:"Alex Morgan", currency:"$", viewMonth:ymOf(now), welcome:true, changelogSeenVersion: APP_VERSION}
   };
 }
 
@@ -560,6 +628,7 @@ function openModal(html){
   $("#overlay").classList.remove("hidden");
 }
 function closeModal(){
+  if(updatesSplashOpen){ updatesSplashOpen = false; if(state && state.settings){ state.settings.changelogSeenVersion = APP_VERSION; saveState(); } }
   if(pendingImport && pendingImport.awaitingAccount) pendingImport = null;
   const box = $("#modalBox");
   box.classList.remove("wide");
@@ -955,6 +1024,11 @@ function settingsHTML(){
     <div class="card"><h3>🖥 Running as a Desktop App</h3>
       <p class="note">This app ships with an Electron wrapper. Run <b>npm install</b> then <b>npm start</b> in the project folder to launch it as a native desktop window (Windows / macOS / Linux), or build installers with <b>npx electron-builder</b>. See the README for details.</p>
     </div>
+    <div class="card"><h3>ℹ️ About Ledgerly</h3>
+      <div class="kv"><span>App version</span><b>v${APP_VERSION}</b></div>
+      <p class="note" style="margin:10px 0 12px">Revisit the release notes for this version any time.</p>
+      <button class="btn ghost" data-action="show-updates">🎉 What's new in v${APP_VERSION}</button>
+    </div>
   </div>`;
 }
 
@@ -1003,7 +1077,7 @@ function normalizeState(){
     if(a.type !== "Loan"){ a.termMonths = null; a.minimumPayment = null; }
   });
   if(!state.settings || typeof state.settings !== "object") state.settings = {};
-  const dflt = {userName:"Alex Morgan", currency:"$", viewMonth:ymOf(new Date()), welcome:false};
+  const dflt = {userName:"Alex Morgan", currency:"$", viewMonth:ymOf(new Date()), welcome:false, changelogSeenVersion: null};
   for(const k in dflt) if(state.settings[k] === undefined) state.settings[k] = dflt[k];
   if(!state.settings.ai || typeof state.settings.ai !== "object") state.settings.ai = {};
   const aiDflt = {enabled:true, learning:true, autoThreshold:85, scanOnImport:true};
@@ -3306,6 +3380,8 @@ document.addEventListener("click", e => {
   else if(action === "prev-month"){ state.settings.viewMonth = addMonths(state.settings.viewMonth, -1); saveState(); render(); }
   else if(action === "next-month"){ state.settings.viewMonth = addMonths(state.settings.viewMonth, 1); saveState(); render(); }
   else if(action === "dismiss-welcome"){ state.settings.welcome = false; saveState(); render(); }
+  else if(action === "dismiss-updates") closeModal();
+  else if(action === "show-updates") showUpdatesSplash(true);
   else if(action === "export-json") exportJSON();
   else if(action === "export-csv") exportCSV();
   else if(action === "reset-demo"){
@@ -3319,7 +3395,7 @@ document.addEventListener("click", e => {
         accounts:[{id:uid(), name:"Main Checking", type:"Checking", openingBalance:0, institution:"", last4:"", color:"#2563eb"}],
         transactions:[], budgets:[], customCategories:[], categoryOverrides:{}, recurring:[], merchantMemory:{}, suggestions:[], categorizationHistory:[],
         goals:[{id:uid(), name:"Emergency Fund", target:10000, current:0, deadline:"", color:"#0f766e", icon:"🛟"}],
-        settings:{userName: state.settings.userName || "Alex Morgan", currency:"$", viewMonth:ymOf(new Date()), welcome:false, ai:{enabled:true, learning:true, autoThreshold:85, scanOnImport:true}}
+        settings:{userName: state.settings.userName || "Alex Morgan", currency:"$", viewMonth:ymOf(new Date()), welcome:false, changelogSeenVersion: APP_VERSION, ai:{enabled:true, learning:true, autoThreshold:85, scanOnImport:true}}
       };
       saveState(); setView("dashboard"); toast("Fresh start — add your first transaction!");
     }
@@ -3519,7 +3595,7 @@ document.addEventListener("change", e => {
         if(!parsed || !Array.isArray(parsed.transactions) || !Array.isArray(parsed.accounts)) throw new Error("bad file");
         state = parsed;
         normalizeState();
-        if(!state.settings) state.settings = {userName:"Alex Morgan", currency:"$", viewMonth:ymOf(new Date()), welcome:false};
+        if(!state.settings) state.settings = {userName:"Alex Morgan", currency:"$", viewMonth:ymOf(new Date()), welcome:false, changelogSeenVersion: APP_VERSION};
         if(!state.budgets) state.budgets = [];
         if(!state.goals) state.goals = [];
         saveState(); setView("dashboard"); toast("Backup imported ✓");
@@ -3538,6 +3614,7 @@ normalizeState();
 if(!state.settings.viewMonth) state.settings.viewMonth = ymOf(new Date());
 const autoPostedCount = processRecurringAutoPosts();
 render();
+maybeShowUpdateSplash();
 if(autoPostedCount) setTimeout(()=>toast(`🔁 ${autoPostedCount} recurring transaction${autoPostedCount===1?"":"s"} auto-posted`), 500);
 else {
   const dueNow = billReminders().filter(r=>daysBetween(TODAY(), r.nextDate) <= 0);
