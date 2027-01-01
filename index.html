@@ -276,8 +276,8 @@ const CATEGORIES = {
 };
 const INCOME_CATS = ["Salary","Freelance","Dividends","Other Income"];
 const EXPENSE_CATS = ["Housing","Utilities","Groceries","Dining","Transport","Healthcare","Entertainment","Shopping","Subscriptions","Travel","Education","Other Expense"];
-const ACCOUNT_TYPES = ["Checking","Savings","Credit Card","Investment","Cash","Other"];
-const ACCOUNT_ICONS = {"Checking":"🏦","Savings":"🐷","Credit Card":"💳","Investment":"📊","Cash":"💵","Other":"👛"};
+const ACCOUNT_TYPES = ["Checking","Savings","Credit Card","Investment","Cash","Loan","Other"];
+const ACCOUNT_ICONS = {"Checking":"🏦","Savings":"🐷","Credit Card":"💳","Investment":"📊","Cash":"💵","Loan":"💸","Other":"👛"};
 function catMeta(c){
   const custom = findCustomCategory(c);
   if(custom) return custom;
@@ -302,8 +302,8 @@ function seedState(){
   const now = new Date(), cy = now.getFullYear(), cm = now.getMonth();
   const accounts = [
     {id:"acc_checking", name:"Chase Checking", type:"Checking", openingBalance:2450, institution:"Chase", last4:"4821", color:"#2563eb"},
-    {id:"acc_savings", name:"High-Yield Savings", type:"Savings", openingBalance:6800, institution:"Marcus", last4:"9034", color:"#0f766e"},
-    {id:"acc_card", name:"Amex Gold Card", type:"Credit Card", openingBalance:-350, institution:"American Express", last4:"1005", color:"#e11d48"},
+    {id:"acc_savings", name:"High-Yield Savings", type:"Savings", openingBalance:6800, institution:"Marcus", last4:"9034", color:"#0f766e", apy:4.50, apr:null, creditLimit:null, termMonths:null, minimumPayment:null},
+    {id:"acc_card", name:"Amex Gold Card", type:"Credit Card", openingBalance:-350, institution:"American Express", last4:"1005", color:"#e11d48", apy:null, apr:19.99, creditLimit:25000, termMonths:null, minimumPayment:null},
     {id:"acc_invest", name:"401(k) — Fidelity", type:"Investment", openingBalance:15400, institution:"Fidelity", last4:"7788", color:"#7c3aed"}
   ];
   const txs = [];
@@ -624,9 +624,10 @@ function dashboardHTML(){
   }).join("") || `<div class="empty">No goals yet.</div>`;
   const acctMini = state.accounts.map(a => {
     const bal = accountBalance(a.id);
+    const rateDetails = accountRateDetails(a, bal);
     return `<div class="acct-row ${focusAccountId===a.id?"focused":""}" data-action="focus-account" data-id="${a.id}" title="Click to show only ${esc(a.name)}" style="display:flex;align-items:center;gap:11px;padding:9px 8px;border-bottom:1px solid #f0f3f6;cursor:pointer">
       <div class="cat-ic" style="background:${a.color||"#2563eb"}1f;width:36px;height:36px;font-size:16px">${ACCOUNT_ICONS[a.type]||"👛"}</div>
-      <div style="flex:1"><div style="font-weight:600;font-size:14px">${esc(a.name)}${focusAccountId===a.id?' <span class="badge" style="background:#ccfbf1;color:#115e59">focused</span>':""}</div><div class="muted" style="font-size:12px">${esc([a.institution,a.type].filter(Boolean).join(" · "))}${a.last4?" · ••"+esc(a.last4):""} · click to ${focusAccountId===a.id?"unfocus":"focus"}</div></div>
+      <div style="flex:1"><div style="font-weight:600;font-size:14px">${esc(a.name)}${focusAccountId===a.id?' <span class="badge" style="background:#ccfbf1;color:#115e59">focused</span>':""}</div><div class="muted" style="font-size:12px">${esc([a.institution,a.type].filter(Boolean).join(" · "))}${a.last4?" · ••"+esc(a.last4):""}${rateDetails.length?` · ${esc(rateDetails.join(" · "))}`:""} · click to ${focusAccountId===a.id?"unfocus":"focus"}</div></div>
       <b style="${bal<0?"color:var(--danger)":""}">${money(bal)}</b></div>`;
   }).join("");
   return `
@@ -721,6 +722,24 @@ function transactionsHTML(){
   </div>`;
 }
 
+function accountRateDetails(a, bal){
+  const has = v => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  const pct = v => `${Number(v).toFixed(2).replace(/\.00$/, "")}%`;
+  const parts = [];
+  if(a.type === "Savings" && has(a.apy)) parts.push(`APY ${pct(a.apy)}`);
+  if(a.type === "Credit Card" && has(a.apr)) parts.push(`APR ${pct(a.apr)}`);
+  if(a.type === "Credit Card" && has(a.creditLimit)){
+    parts.push(`Limit ${money(Number(a.creditLimit))}`);
+    if(Number.isFinite(Number(bal)) && bal < 0 && Number(a.creditLimit) > 0){
+      const used = Math.abs(bal) / Number(a.creditLimit) * 100;
+      parts.push(`${used >= 100 ? Math.round(used) : used.toFixed(1).replace(/\.0$/, "")}% used`);
+    }
+  }
+  if(a.type === "Loan" && has(a.apr)) parts.push(`APR ${pct(a.apr)}`);
+  if(a.type === "Loan" && has(a.termMonths)) parts.push(`Term ${Math.round(Number(a.termMonths))} mo`);
+  if(a.type === "Loan" && has(a.minimumPayment)) parts.push(`Min. payment ${money(Number(a.minimumPayment))}/mo`);
+  return parts;
+}
 function accountsHTML(){
   const nw = netWorth();
   const positives = state.accounts.filter(a=>accountBalance(a.id)>0);
@@ -729,6 +748,7 @@ function accountsHTML(){
   const alloc = positives.map(a => `<div class="drillable" data-action="focus-account" data-id="${a.id}" style="width:${accountBalance(a.id)/posSum*100}%;background:${a.color||"#2563eb"};cursor:pointer" title="${esc(a.name)}: ${money(accountBalance(a.id))} — click to focus"></div>`).join("");
   const cards = state.accounts.map(a => {
     const bal = accountBalance(a.id);
+    const rateDetails = accountRateDetails(a, bal);
     const count = state.transactions.filter(t=>t.accountId===a.id||t.toAccountId===a.id).length;
     return `<div class="card drillable ${focusAccountId===a.id?"focused-account":""}" data-action="focus-account" data-id="${a.id}" title="Click to focus the dashboard on ${esc(a.name)}">
       <div style="display:flex;align-items:flex-start;gap:12px">
@@ -738,6 +758,7 @@ function accountsHTML(){
       </div>
       <div style="font-size:26px;font-weight:750;margin:15px 0 2px;${bal<0?"color:var(--danger)":""}">${money(bal)}</div>
       <div class="muted" style="font-size:12px">Opening balance ${money(a.openingBalance)}</div>
+      ${rateDetails.length ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(rateDetails.join(" · "))}</div>` : ""}
       <hr class="sep">
       <div style="display:flex;gap:8px">
         <button class="btn ghost btn-sm" data-action="edit-account" data-id="${a.id}">Edit</button>
@@ -866,6 +887,16 @@ function normalizeState(){
   (state.accounts || []).forEach(a => {
     if(a.institution === undefined) a.institution = guessInstitution(a.name || "") || "";
     a.last4 = String(a.last4 || "").replace(/\D/g, "").slice(-4);
+    ["apy","apr","creditLimit","minimumPayment"].forEach(k => {
+      const n = Number(a[k]);
+      a[k] = (a[k] !== null && a[k] !== undefined && a[k] !== "" && Number.isFinite(n) && n >= 0) ? n : null;
+    });
+    const termN = Number(a.termMonths);
+    a.termMonths = (a.termMonths !== null && a.termMonths !== undefined && a.termMonths !== "" && Number.isFinite(termN) && termN > 0) ? Math.round(termN) : null;
+    if(a.type !== "Savings") a.apy = null;
+    if(a.type !== "Credit Card") a.creditLimit = null;
+    if(a.type !== "Credit Card" && a.type !== "Loan") a.apr = null;
+    if(a.type !== "Loan"){ a.termMonths = null; a.minimumPayment = null; }
   });
   if(!state.settings || typeof state.settings !== "object") state.settings = {};
   const dflt = {userName:"Alex Morgan", currency:"$", viewMonth:ymOf(new Date()), welcome:false};
@@ -2556,9 +2587,10 @@ function guessStatementAccount(text, last4){
   if(/ CREDIT CARD ACCOUNT | CARD ACCOUNT | CREDIT CARD | CARDMEMBER | CARD MEMBER /.test(norm)) type = "Credit Card";
   else if(/ SAVINGS ACCOUNT | MONEY MARKET | HIGH YIELD SAVINGS /.test(norm)) type = "Savings";
   else if(/ BROKERAGE | INVESTMENT ACCOUNT | 401 K | IRA ACCOUNT /.test(norm)) type = "Investment";
+  else if(/ MORTGAGE | AUTO LOAN | PERSONAL LOAN | LOAN ACCOUNT | LOAN /.test(norm)) type = "Loan";
   else if(/ CHECKING ACCOUNT /.test(norm)) type = "Checking";
   else if(/ SAVINGS /.test(norm)) type = "Savings";
-  const colors = {"Credit Card":"#e11d48", "Savings":"#0f766e", "Investment":"#7c3aed", "Checking":"#2563eb", "Cash":"#16a34a", "Other":"#64748b"};
+  const colors = {"Credit Card":"#e11d48", "Savings":"#0f766e", "Investment":"#7c3aed", "Checking":"#2563eb", "Cash":"#16a34a", "Loan":"#b45309", "Other":"#64748b"};
   const name = institution
     ? (type === "Credit Card" ? institution + " Credit Card" : institution + " " + type)
     : (type === "Credit Card" ? "Credit Card" : type + " ending " + last4);
@@ -2677,7 +2709,7 @@ function openTxModal(tx){
 function openAccountModal(acc, opts){
   opts = opts || {};
   const importMode = !!opts.importMode;
-  const a = acc || Object.assign({name:"", type:"Checking", openingBalance:"", color:"#2563eb", institution:"", last4:""}, opts.prefill || {});
+  const a = acc || Object.assign({name:"", type:"Checking", openingBalance:"", color:"#2563eb", institution:"", last4:"", apy:"", apr:"", creditLimit:"", termMonths:"", minimumPayment:""}, opts.prefill || {});
   openModal(`
     <button class="modal-x" data-action="${importMode ? "import-cancel" : "close-modal"}">✕</button>
     <h3>${importMode ? "🏦 Account not found — add it to finish your import" : acc ? "Edit Account" : "Add Account"}</h3>
@@ -2692,6 +2724,12 @@ function openAccountModal(acc, opts){
           <div class="note" style="margin-top:4px">Full number OK — only the last 4 digits are ever saved.</div></div>
         <div class="field"><label>Type</label><select class="inp" name="type">${ACCOUNT_TYPES.map(t=>`<option ${a.type===t?"selected":""}>${t}</option>`).join("")}</select></div>
         <div class="field"><label>Opening balance</label><input class="inp" type="number" step="0.01" name="openingBalance" required placeholder="0.00" value="${a.openingBalance}"></div>
+        <div class="field acc-type-field" data-for="Savings"><label>APY (%)</label><input class="inp" type="number" step="0.01" min="0" max="100" name="apy" placeholder="e.g. 4.50" value="${a.apy ?? ""}"></div>
+        <div class="field acc-type-field" data-for="Credit Card"><label>APR (%)</label><input class="inp" type="number" step="0.01" min="0" max="100" name="apr" placeholder="e.g. 19.99" value="${a.apr ?? ""}"></div>
+        <div class="field acc-type-field" data-for="Credit Card"><label>Credit limit</label><input class="inp" type="number" step="0.01" min="0" name="creditLimit" placeholder="e.g. 25000" value="${a.creditLimit ?? ""}"></div>
+        <div class="field acc-type-field" data-for="Loan"><label>APR (%)</label><input class="inp" type="number" step="0.01" min="0" max="100" name="aprLoan" placeholder="e.g. 6.90" value="${a.apr ?? ""}"></div>
+        <div class="field acc-type-field" data-for="Loan"><label>Term (months)</label><input class="inp" type="number" step="1" min="1" max="1200" name="termMonths" placeholder="e.g. 360" value="${a.termMonths ?? ""}"></div>
+        <div class="field acc-type-field" data-for="Loan"><label>Minimum payment</label><input class="inp" type="number" step="0.01" min="0" name="minimumPayment" placeholder="e.g. 1250.00" value="${a.minimumPayment ?? ""}"></div>
         <div class="field full"><label>Color</label><input class="inp" type="color" name="color" value="${a.color||"#2563eb"}" style="height:44px;padding:4px"></div>
       </div>
       <div class="modal-foot">
@@ -2699,6 +2737,15 @@ function openAccountModal(acc, opts){
         <button type="submit" class="btn">${importMode ? "Save account & continue import" : acc ? "Save changes" : "Add account"}</button>
       </div>
     </form>`);
+  const typeSelect = document.querySelector('#accountForm select[name="type"]');
+  const syncAccountTypeFields = () => {
+    if(!typeSelect) return;
+    document.querySelectorAll(".acc-type-field").forEach(el => {
+      el.style.display = el.dataset.for === typeSelect.value ? "" : "none";
+    });
+  };
+  if(typeSelect) typeSelect.addEventListener("change", syncAccountTypeFields);
+  syncAccountTypeFields();
   const nameInput = $("#accName"), instInput = $("#accInstitution");
   if(nameInput && instInput){
     nameInput.addEventListener("blur", () => {
@@ -2979,11 +3026,37 @@ document.addEventListener("submit", e => {
       return;
     }
     const last4 = rawDigits ? rawDigits.slice(-4) : "";
+    const accountType = fd.get("type");
+    const parseOptionalNumber = (raw) => {
+      const text = String(raw ?? "").trim().replace(/[$,]/g, "");
+      if(!text) return null;
+      const n = Number(text);
+      return Number.isFinite(n) ? n : NaN;
+    };
+    const apy = accountType === "Savings" ? parseOptionalNumber(fd.get("apy")) : null;
+    const apr = accountType === "Credit Card" ? parseOptionalNumber(fd.get("apr")) : (accountType === "Loan" ? parseOptionalNumber(fd.get("aprLoan")) : null);
+    const creditLimit = accountType === "Credit Card" ? parseOptionalNumber(fd.get("creditLimit")) : null;
+    const minimumPayment = accountType === "Loan" ? parseOptionalNumber(fd.get("minimumPayment")) : null;
+    const termMonthsRaw = accountType === "Loan" ? parseOptionalNumber(fd.get("termMonths")) : null;
+    const termMonths = termMonthsRaw === null ? null : Math.round(termMonthsRaw);
+    if([apy, apr].some(v => v !== null && (Number.isNaN(v) || v < 0 || v > 100))){
+      toast("APY/APR must be a percentage between 0% and 100%.");
+      return;
+    }
+    if([creditLimit, minimumPayment].some(v => v !== null && (Number.isNaN(v) || v < 0))){
+      toast("Credit limit and minimum payment cannot be negative.");
+      return;
+    }
+    if(termMonthsRaw !== null && (Number.isNaN(termMonthsRaw) || termMonthsRaw <= 0 || termMonths > 1200)){
+      toast("Loan term should be between 1 and 1200 months.");
+      return;
+    }
     const data = {
-      name:String(fd.get("name")).trim(), type:fd.get("type"),
+      name:String(fd.get("name")).trim(), type:accountType,
       openingBalance:parseFloat(fd.get("openingBalance")) || 0,
       color:fd.get("color") || "#2563eb",
-      institution:String(fd.get("institution") || "").trim(), last4:last4
+      institution:String(fd.get("institution") || "").trim(), last4:last4,
+      apy:apy, apr:apr, creditLimit:creditLimit, termMonths:termMonths, minimumPayment:minimumPayment
     };
     const id = form.dataset.id;
     const isImportAdd = form.dataset.import === "1" && pendingImport && pendingImport.awaitingAccount;
