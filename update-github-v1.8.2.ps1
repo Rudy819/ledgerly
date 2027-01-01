@@ -1,4 +1,4 @@
-# Ledgerly v1.8.1 - push this release to GitHub
+# Ledgerly v1.8.2 - push this release to GitHub
 # ---------------------------------------------------------------
 # 1. Extract Ledgerly-GitHub-Source.zip OVER your existing
 #    github clone folder (replace files - do NOT delete the
@@ -8,9 +8,9 @@
 #    (the word "powershell" at the start is required - pasting
 #     only "-ExecutionPolicy Bypass -File ..." fails with
 #     "'-ExecutionPolicy' is not recognized"):
-#      powershell -ExecutionPolicy Bypass -File .\update-github-v1.8.1.ps1
-#    Or simply double-click update-github-v1.8.1.bat (same folder).
-# It commits everything, pushes the branch, then tags v1.8.1 and
+#      powershell -ExecutionPolicy Bypass -File .\update-github-v1.8.2.ps1
+#    Or simply double-click update-github-v1.8.2.bat (same folder).
+# It commits everything, pushes the branch, then tags v1.8.2 and
 # pushes the tag, which triggers the Windows release build in
 # GitHub Actions (Rudy819/ledgerly).
 # ---------------------------------------------------------------
@@ -35,7 +35,7 @@ $status = git status --porcelain
 if ($status) {
     Write-Host "Changes found - committing..." -ForegroundColor Cyan
     git add -A
-    git commit -m "Release 1.8.1: issuer-verified rewards, sidebar version, What's New splash screen"
+    git commit -m "Release 1.8.2: subcategories, Auto parent category, Dividends / Interest"
 } else {
     Write-Host "No uncommitted changes - code was already committed." -ForegroundColor Yellow
 }
@@ -43,20 +43,20 @@ if ($status) {
 Write-Host "Pushing $branch to GitHub..." -ForegroundColor Cyan
 git push origin $branch
 
-$existingTag = git tag -l "v1.8.1"
+$existingTag = git tag -l "v1.8.2"
 if ($existingTag) {
-    Write-Host "Tag v1.8.1 already exists locally - pushing tags anyway." -ForegroundColor Yellow
+    Write-Host "Tag v1.8.2 already exists locally - pushing tags anyway." -ForegroundColor Yellow
 } else {
-    git tag v1.8.1
-    Write-Host "Tag v1.8.1 created." -ForegroundColor Cyan
+    git tag v1.8.2
+    Write-Host "Tag v1.8.2 created." -ForegroundColor Cyan
 }
 
-Write-Host "Pushing tag v1.8.1 (triggers the release build)..." -ForegroundColor Cyan
-git push origin v1.8.1
+Write-Host "Pushing tag v1.8.2 (triggers the release build)..." -ForegroundColor Cyan
+git push origin v1.8.2
 
 Write-Host ""
 Write-Host "Done. Watch the build here:" -ForegroundColor Green
 Write-Host "  https://github.com/Rudy819/ledgerly/actions"
-Write-Host "When it finishes, the release with Ledgerly Setup 1.8.1.exe will appear under:"
-Write-Host "  https://github.com/Rudy819/ledgerly/releases/tag/v1.8.1"
+Write-Host "When it finishes, the release with Ledgerly Setup 1.8.2.exe will appear under:"
+Write-Host "  https://github.com/Rudy819/ledgerly/releases/tag/v1.8.2"
 Read-Host "Press Enter to close"
