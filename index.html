@@ -210,7 +210,7 @@ tr.drillable:hover td{background:#f0fdf9}
   <aside class="sidebar">
     <div class="logo">
       <div class="logo-icon">💰</div>
-      <div><div class="logo-name">Ledgerly</div><div class="logo-sub">Personal Finance</div><div class="logo-ver" id="appVersion" title="Ledgerly version 1.9.0">v1.9.0</div></div>
+      <div><div class="logo-name">Ledgerly</div><div class="logo-sub">Personal Finance</div><div class="logo-ver" id="appVersion" title="Ledgerly version 1.9.1">v1.9.1</div></div>
     </div>
     <div class="networth">
       <div class="lbl">Net Worth</div>
@@ -281,22 +281,22 @@ function mulberry32(a){ return function(){ a|=0; a = a+0x6D2B79F5|0; let t = Mat
 
 /* ================= Categories ================= */
 const CATEGORIES = {
-  "Salary":{icon:"💼",color:"#0f766e"},"Freelance":{icon:"💻",color:"#2563eb"},"Dividends / Interest":{icon:"📈",color:"#7c3aed"},"Other Income":{icon:"➕",color:"#059669"},
-  "Housing":{icon:"🏠",color:"#b45309"},"Utilities":{icon:"💡",color:"#ca8a04"},"Groceries":{icon:"🛒",color:"#16a34a"},"Dining":{icon:"🍽️",color:"#ea580c"},
+  "Salary":{icon:"💲",color:"#0f766e"},"Side Hustle":{icon:"💰",color:"#2563eb"},"Dividends / Interest":{icon:"📈",color:"#7c3aed"},"Other Income":{icon:"💵",color:"#059669"},
+  "Housing":{icon:"🏠",color:"#b45309"},"Utilities":{icon:"⚙️",color:"#ca8a04"},"Groceries":{icon:"🛒",color:"#16a34a"},"Dining":{icon:"🍽️",color:"#ea580c"},
   "Auto":{icon:"🚗",color:"#0891b2"},"Healthcare":{icon:"🏥",color:"#db2777"},"Entertainment":{icon:"🎬",color:"#9333ea"},"Shopping":{icon:"🛍️",color:"#e11d48"},
-  "Subscriptions":{icon:"🔁",color:"#475569"},"Travel":{icon:"✈️",color:"#0284c7"},"Education":{icon:"🎓",color:"#4f46e5"},"Other Expense":{icon:"📦",color:"#64748b"},
-  "Transfer":{icon:"🔄",color:"#2563eb"}
+  "Subscriptions":{icon:"🔔",color:"#475569"},"Fees":{icon:"💸",color:"#07C0B1"},"Travel":{icon:"🧳",color:"#0284c7"},"Gifts":{icon:"🎁",color:"#4f46e5"},
+  "Other Expense":{icon:"🧾",color:"#64748b"},"Transfer":{icon:"🔄",color:"#2563eb"}
 };
-const INCOME_CATS = ["Salary","Freelance","Dividends / Interest","Other Income"];
-const EXPENSE_CATS = ["Housing","Utilities","Groceries","Dining","Auto","Healthcare","Entertainment","Shopping","Subscriptions","Travel","Education","Other Expense"];
+const INCOME_CATS = ["Salary","Side Hustle","Dividends / Interest","Other Income"];
+const EXPENSE_CATS = ["Housing","Utilities","Groceries","Dining","Auto","Healthcare","Entertainment","Shopping","Subscriptions","Fees","Travel","Gifts","Other Expense"];
 const ACCOUNT_TYPES = ["Checking","Savings","Credit Card","Investment","Cash","Loan","Other"];
 const ACCOUNT_ICONS = {"Checking":"🏦","Savings":"🐷","Credit Card":"💳","Investment":"📊","Cash":"💵","Loan":"💸","Other":"👛"};
 const BUILTIN_CATEGORY_TYPES = {
-  "Salary":"income","Freelance":"income","Dividends / Interest":"income","Other Income":"income",
+  "Salary":"income","Side Hustle":"income","Dividends / Interest":"income","Other Income":"income",
   "Housing":"expense","Utilities":"expense","Groceries":"expense","Dining":"expense",
   "Auto":"expense","Healthcare":"expense","Entertainment":"expense","Shopping":"expense",
-  "Subscriptions":"expense","Travel":"expense","Education":"expense","Other Expense":"expense",
-  "Transfer":"both"
+  "Subscriptions":"expense","Fees":"expense","Travel":"expense","Gifts":"expense",
+  "Other Expense":"expense","Transfer":"both"
 };
 function builtinCategoryOriginals(){ return INCOME_CATS.concat(EXPENSE_CATS); }
 function categoryOverrides(){
@@ -348,10 +348,13 @@ function catMeta(c){
 
 /* ================= Subcategories (Parent: Child) ================= */
 const DEFAULT_SUBCATEGORIES = [
-  ["Auto", ["Insurance", "Parking"]],
-  ["Dining", ["Fast Food", "Pizza", "Alcohol"]],
-  ["Travel", ["Hotel", "Airfare"]],
-  ["Utilities", ["Water", "Electric", "Gas"]]
+  ["Other Income", [{name:"Tax Refund",icon:"🏛️",color:"#059669"}]],
+  ["Utilities", [{name:"Cell Phone",icon:"📱",color:"#ca8a04"}, {name:"Electric",icon:"⚡",color:"#ca8a04"}, {name:"Gas",icon:"🔥",color:"#ca8a04"}, {name:"TV/Internet",icon:"🛜",color:"#ca8a04"}, {name:"Water",icon:"💧",color:"#ca8a04"}]],
+  ["Dining", [{name:"Alcohol",icon:"🍺",color:"#ea580c"}, {name:"Concessions",icon:"🍿",color:"#ea580c"}, {name:"Fast Food",icon:"🍟",color:"#ea580c"}, {name:"Pizza",icon:"🍕",color:"#ea580c"}]],
+  ["Auto", [{name:"Fuel",icon:"⛽",color:"#0891b2"}, {name:"Insurance",icon:"🛡️",color:"#0891b2"}, {name:"Maintenance",icon:"🔧",color:"#0891b2"}, {name:"Parking",icon:"🅿️",color:"#0891b2"}]],
+  ["Entertainment", [{name:"Event Tickets",icon:"🎟️",color:"#9333ea"}, {name:"Physical Media",icon:"🎥",color:"#9333ea"}]],
+  ["Shopping", [{name:"Apparel",icon:"✈️",color:"#e11d48"}, {name:"Electronics & Tech",icon:"💻",color:"#e11d48"}, {name:"Home Goods",icon:"🛋️",color:"#e11d48"}, {name:"Home Improvement",icon:"🛠️",color:"#e11d48"}]],
+  ["Travel", [{name:"Lodging",icon:"🛏️",color:"#0284c7"}, {name:"Transportation",icon:"✈️",color:"#0284c7"}]],
 ];
 function subcategoryParts(name){
   const n = String(name || "");
@@ -416,8 +419,11 @@ function findParentCategory(parentName){
 const STORE_KEY = "ledgerly_finance_v1";
 
 /* ================= App version & "What's new" splash ================= */
-const APP_VERSION = "1.9.0";
+const APP_VERSION = "1.9.1";
 const APP_CHANGELOG = {
+  "1.9.1": [
+    "🏷️ Category defaults refreshed: Side Hustle, Fees and Gifts join the list (Freelance and Education retire), most categories get fresh icons, and subcategories now have emojis of their own — Utilities: Electric ⚡, Auto: Fuel ⛽, Shopping: Home Improvement 🛠️ and more. This one-time update applies the new defaults to the built-in categories on every install; categories you created yourself are untouched.",
+  ],
   "1.9.0": [
     "🎉 New in 1.9.0: statement import now automatically recognizes Bank of America, Barclays, Bask Bank, Capital One, Discover, Chase, Citi, Comenity, MSGCU, PNC, Synchrony, Wells Fargo and Huntington Bank (checking, Mastercard and mortgage) — payments, deposits and credits post as income while purchases and withdrawals post as expenses, with reference numbers, summary tables and wrapped lines handled for you. Password-protected statement PDFs that open without entering a password (like Chase) import correctly too.",
     "🏦 PDF statements that use custom embedded fonts (like Bank of America) now import correctly, and BofA card statements are recognized automatically — payments as income, purchases as expenses, with clean descriptions. CSV imports no longer glue reference numbers onto descriptions.",
@@ -531,7 +537,7 @@ function seedState(){
   for(let off=-5; off<=0; off++){
     add(off, 1, "Payroll — Employer", 4950, "income", "Salary", "acc_checking");
     add(off, 15, "Payroll — Employer", 4950, "income", "Salary", "acc_checking");
-    if(rand() < 0.55) add(off, 11+Math.floor(rand()*8), "Freelance project", Math.round((350+rand()*600)/5)*5, "income", "Freelance", "acc_checking");
+    if(rand() < 0.55) add(off, 11+Math.floor(rand()*8), "Side hustle project", Math.round((350+rand()*600)/5)*5, "income", "Side Hustle", "acc_checking");
     if(off % 3 === 0) add(off, 20, "Dividend payout", Math.round(120+rand()*170), "income", "Dividends / Interest", "acc_invest");
     add(off, 2, "Rent — Maple St Apt", 1650, "expense", "Housing", "acc_checking");
     add(off, 8, "Electric & Gas", Math.round(135+rand()*60), "expense", "Utilities", "acc_checking");
@@ -599,10 +605,14 @@ function seedState(){
     ],
     customCategories: DEFAULT_SUBCATEGORIES.flatMap(([parentOriginal, children]) => {
       const meta = CATEGORIES[parentOriginal] || {icon:"📦", color:"#64748b"};
-      return children.map(child => ({id:uid()+child, name:parentOriginal+": "+child, type:BUILTIN_CATEGORY_TYPES[parentOriginal] || "expense", icon:meta.icon, color:meta.color}));
+      return children.map(child => {
+        const cname = typeof child === "string" ? child : child.name;
+        return {id:uid()+cname, name:parentOriginal+": "+cname, type:BUILTIN_CATEGORY_TYPES[parentOriginal] || "expense", icon:(child && child.icon) || meta.icon, color:(child && child.color) || meta.color};
+      });
     }),
     subcategoryDefaultsSeeded: true,
     renames182Done: true,
+    categoryDefaultsOverride1Done: true,
     categoryOverrides: {},
     recurring: recurring,
     merchantMemory: demoMemory,
@@ -1244,6 +1254,101 @@ function normalizeState(){
     state.renames182Done = true;
   }
   if(!Array.isArray(state.customCategories)) state.customCategories = [];
+  if(state.categoryDefaultsOverride1Done !== true){
+    // ONE-TIME OVERRIDE at the owner's request: the shipped category
+    // defaults replace built-in customizations so every install lands
+    // on the new defaults. Freelance data moves to Side Hustle,
+    // Education data to Other Expense, user renames of built-ins revert
+    // to the default names, all built-in overrides are dropped, and the
+    // default subcategories take the new set/icons/colors. Categories
+    // the user created themselves are left alone.
+    if(!state.categoryOverrides || typeof state.categoryOverrides !== "object" || Array.isArray(state.categoryOverrides)) state.categoryOverrides = {};
+    const dovs = state.categoryOverrides;
+    const renamePairs = [];
+    const sweepData = (fromName, toName) => {
+      if(!fromName || fromName === toName) return;
+      renamePairs.push([fromName, toName]);
+      const mp = (v) => {
+        if(typeof v !== "string") return v;
+        if(v === fromName) return toName;
+        if(v.startsWith(fromName + ": ")) return toName + v.slice(fromName.length);
+        return v;
+      };
+      (state.transactions || []).forEach(t => { t.category = mp(t.category); });
+      if(Array.isArray(state.budgets)){
+        state.budgets.forEach(b => { b.category = mp(b.category); });
+        const bbc = {};
+        state.budgets = state.budgets.filter(b => {
+          const prev = bbc[b.category];
+          if(prev){ if(b.limit > prev.limit) prev.limit = b.limit; return false; }
+          bbc[b.category] = b; return true;
+        });
+      }
+      (state.recurring || []).forEach(r => { r.category = mp(r.category); });
+      Object.values(state.merchantMemory || {}).forEach(m => { if(m) m.category = mp(m.category); });
+      (state.suggestions || []).forEach(sg => {
+        sg.currentCategory = mp(sg.currentCategory);
+        sg.suggestedCategory = mp(sg.suggestedCategory);
+        sg.finalCategory = mp(sg.finalCategory);
+        (sg.signals || []).forEach(sig => { if(sig) sig.category = mp(sig.category); });
+      });
+      (state.categorizationHistory || []).forEach(h => { if(h) h.category = mp(h.category); });
+    };
+    const notBuiltin = (nm) => nm && !Object.prototype.hasOwnProperty.call(CATEGORIES, nm);
+    // Removed built-ins: sweep their effective names to successors.
+    [["Freelance", "Side Hustle"], ["Education", "Other Expense"]].forEach(([orig, succ]) => {
+      const ov = dovs[orig];
+      const eff = (ov && ov.name) || orig;
+      if(notBuiltin(eff)) sweepData(eff, succ);
+      if(eff !== orig) sweepData(orig, succ);
+      delete dovs[orig];
+    });
+    // Surviving built-ins: revert user renames, drop all overrides.
+    Object.keys(CATEGORIES).forEach(baseName => {
+      if(baseName === "Transfer") return;
+      const ov = dovs[baseName];
+      if(ov && ov.name && ov.name !== baseName && notBuiltin(ov.name)) sweepData(ov.name, baseName);
+      if(ov) delete dovs[baseName];
+    });
+    // Removed default subcategories fold into their parent.
+    sweepData("Travel: Hotel", "Travel");
+    sweepData("Travel: Airfare", "Travel");
+    // Remap custom category names through the same renames, drop entries
+    // superseded by built-ins (incl. folded subcategories), then apply
+    // the new default subcategories (set, icons, colors).
+    const mapName = (v) => {
+      if(typeof v !== "string") return v;
+      for(const [f, t] of renamePairs){
+        if(v === f) return t;
+        if(v.startsWith(f + ": ")) return t + v.slice(f.length);
+      }
+      return v;
+    };
+    const seenCc = new Set();
+    state.customCategories = state.customCategories.filter(c => {
+      if(!c || typeof c.name !== "string") return false;
+      c.name = mapName(c.name);
+      if(Object.prototype.hasOwnProperty.call(CATEGORIES, c.name)) return false;
+      if(seenCc.has(c.name)) return false;
+      seenCc.add(c.name);
+      return true;
+    });
+    DEFAULT_SUBCATEGORIES.forEach(([parentOriginal, children]) => {
+      const meta = CATEGORIES[parentOriginal] || {icon:"📦", color:"#64748b"};
+      children.forEach(child => {
+        const cname = typeof child === "string" ? child : child.name;
+        const full = parentOriginal + ": " + cname;
+        if(full.length > 40) return;
+        const existing = state.customCategories.find(cc => cc.name === full);
+        const eIcon = (child && child.icon) || meta.icon;
+        const eColor = (child && child.color) || meta.color;
+        const eType = BUILTIN_CATEGORY_TYPES[parentOriginal] || "expense";
+        if(existing){ existing.type = eType; existing.icon = eIcon; existing.color = eColor; }
+        else state.customCategories.push({id:uid(), name:full, type:eType, icon:eIcon, color:eColor});
+      });
+    });
+    state.categoryDefaultsOverride1Done = true;
+  }
   if(!state.categoryOverrides || typeof state.categoryOverrides !== "object" || Array.isArray(state.categoryOverrides)) state.categoryOverrides = {};
   Object.keys(state.categoryOverrides).forEach(original => {
     const o = state.categoryOverrides[original];
@@ -1290,9 +1395,10 @@ function normalizeState(){
     DEFAULT_SUBCATEGORIES.forEach(([parentOriginal, children]) => {
       const parent = effectiveBuiltinCategory(parentOriginal);
       children.forEach(child => {
-        const full = parent.name + ": " + child;
+        const cname = typeof child === "string" ? child : child.name;
+        const full = parent.name + ": " + cname;
         if(full.length <= 40 && !canonicalCategoryName(full)){
-          state.customCategories.push({id:uid(), name:full, type:parent.type, icon:parent.icon, color:parent.color});
+          state.customCategories.push({id:uid(), name:full, type:parent.type, icon:(child && child.icon) || parent.icon, color:(child && child.color) || parent.color});
         }
       });
     });
@@ -1999,7 +2105,7 @@ function keywordClassify(desc, type){
       ["Dividends / Interest", 95, ["dividend"]],
       ["Dividends / Interest", 88, ["interest earned", "interest payment"]],
       ["Salary", 93, ["payroll", "salary", "direct deposit", "employer", "ach credit"]],
-      ["Freelance", 88, ["invoice", "freelance", "client payment", "consulting"]],
+      ["Side Hustle", 88, ["invoice", "freelance", "client payment", "consulting"]],
       ["Other Income", 65, ["refund", "cashback", "reward"]]
     ];
     for(const [cat, conf, words] of incRules){
@@ -2021,7 +2127,7 @@ function keywordClassify(desc, type){
     ["Groceries", 86, ["kroger", "safeway", "albertson", "costco", "grocery", "groceries", "aldi", "publix", "food lion"]],
     ["Healthcare", 88, ["pharmacy", "clinic", "doctor", "hospital", "medical", "cvs", "walgreens", "dental"]],
     ["Travel", 88, ["airline", "hotel", "airbnb", "expedia", "flight", "booking.com", "marriott", "hilton"]],
-    ["Education", 86, ["tuition", "university", "college", "school", "bookstore", "course", "udemy", "coursera"]],
+    ["Other Expense", 86, ["tuition", "university", "college", "school", "bookstore", "course", "udemy", "coursera"]],
     ["Entertainment", 85, ["movie", "cinema", "theatre", "theater", "concert", "steam", "playstation", "xbox", "ticketmaster"]],
     ["Shopping", 82, ["amazon", "amzn", "target", "best buy", "etsy", "nike", "adidas"]],
     ["Utilities", 78, ["internet", "fiber", "broadband", "utility", "utilities", "sewer", "trash"]],
