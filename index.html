@@ -120,9 +120,6 @@ input,select,textarea{font-family:inherit;font-size:14px}
 .legend-row:last-child{border-bottom:0}
 .legend-row .amt{margin-left:auto;font-weight:600}
 .swatch{width:12px;height:12px;border-radius:4px;flex:0 0 12px}
-.hexcode{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;cursor:pointer;margin-right:8px;user-select:none}
-.hexcode:hover{text-decoration:underline}
-.hexcode.hex-copied{color:#059669;text-decoration:none}
 /* ---------- Filters ---------- */
 .filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;align-items:flex-end}
 .filters .field{margin-bottom:0;min-width:150px}
@@ -412,7 +409,7 @@ function categoryOptionsHTML(names, selected, allLabel){
 function subcategoryRowHTML(c){
   const parts = subcategoryParts(c.name);
   const label = parts ? parts.child : c.name;
-  return `<div class="kv" style="margin-left:26px;font-size:13px"><span><span class="swatch" style="background:${c.color};display:inline-block;margin-right:8px"></span><span class="hexcode muted" data-copyhex="${esc(c.color)}" title="Copy ${esc(c.color)}">${esc(c.color)}</span>${esc(c.icon || "📦")} <span class="muted">↳</span> <b>${esc(label)}</b> <span class="badge" style="background:${c.color}1f;color:${c.color}">${esc(c.type)}</span></span><span><button class="btn ghost btn-xs" data-action="dup-category" data-id="${c.id}" title="Copy this subcategory">Duplicate</button> <button class="btn ghost btn-xs" data-action="edit-category" data-id="${c.id}" title="Edit subcategory name, icon, or color">Edit</button> <button class="btn danger-ghost btn-xs" data-action="del-category" data-id="${c.id}">Delete</button></span></div>`;
+  return `<div class="kv" style="margin-left:26px;font-size:13px"><span><span class="swatch" style="background:${c.color};display:inline-block;margin-right:8px"></span>${esc(c.icon || "📦")} <span class="muted">↳</span> <b>${esc(label)}</b> <span class="badge" style="background:${c.color}1f;color:${c.color}">${esc(c.type)}</span></span><span><button class="btn ghost btn-xs" data-action="dup-category" data-id="${c.id}" title="Copy this subcategory">Duplicate</button> <button class="btn ghost btn-xs" data-action="edit-category" data-id="${c.id}" title="Edit subcategory name, icon, or color">Edit</button> <button class="btn danger-ghost btn-xs" data-action="del-category" data-id="${c.id}">Delete</button></span></div>`;
 }
 function findParentCategory(parentName){
   return effectiveBuiltinCategories().find(x => x.name === parentName) || customCats().find(x => x.name === parentName) || null;
@@ -750,30 +747,6 @@ function firstName(){ return ((state.settings.userName||"there").split(/\s+/)[0]
 
 /* ================= Toast / modal ================= */
 let toastTimer = null;
-function copyHexCode(hex, el){
-  const done = () => {
-    if(el && el.isConnected){
-      const old = el.textContent;
-      el.classList.add("hex-copied");
-      el.textContent = "✓ copied";
-      setTimeout(() => { el.textContent = old; el.classList.remove("hex-copied"); }, 1200);
-    }
-  };
-  const fallback = () => {
-    const ta = document.createElement("textarea");
-    ta.value = hex;
-    ta.style.position = "fixed"; ta.style.opacity = "0";
-    document.body.appendChild(ta); ta.focus(); ta.select();
-    try{ document.execCommand("copy"); }catch(e){}
-    ta.remove(); done();
-  };
-  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(hex).then(done, fallback);
-  else fallback();
-}
-document.addEventListener("click", (e) => {
-  const h = (e.target && e.target.closest) ? e.target.closest("[data-copyhex]") : null;
-  if(h){ e.preventDefault(); e.stopPropagation(); copyHexCode(h.getAttribute("data-copyhex") || "", h); }
-});
 document.addEventListener("input", (e) => {
   const t = e.target;
   if(!t || !t.closest || !t.closest(".field")) return;
@@ -1509,7 +1482,7 @@ function builtinCategoryRowsHTML(){
   const list = effectiveBuiltinCategories().filter(c => categoryMatchesSettingsFilter(c, "builtin"));
   return list.length ? list.map(c => {
     const children = subcategoriesOf(c.name).filter(subcategoryVisible).map(subcategoryRowHTML).join("");
-    return `<div class="kv"><span><span class="swatch" style="background:${c.color};display:inline-block;margin-right:8px"></span><span class="hexcode muted" data-copyhex="${esc(c.color)}" title="Copy ${esc(c.color)}">${esc(c.color)}</span>${esc(c.icon)} <b>${esc(c.name)}</b> <span class="badge" style="background:${c.color}1f;color:${c.color}">${esc(c.type)}</span></span><span><button class="btn ghost btn-xs" data-action="add-subcategory" data-parent="${esc(c.name)}" title="Add a subcategory under ${esc(c.name)}">+ Sub</button> <button class="btn ghost btn-xs" data-action="dup-builtin-category" data-builtin="${esc(c.originalName)}" title="Copy this built-in category">Duplicate</button> <button class="btn ghost btn-xs" data-action="edit-builtin-category" data-builtin="${esc(c.originalName)}" title="Edit name, type, icon, or color">Edit</button></span></div>${children}`;
+    return `<div class="kv"><span><span class="swatch" style="background:${c.color};display:inline-block;margin-right:8px"></span>${esc(c.icon)} <b>${esc(c.name)}</b> <span class="badge" style="background:${c.color}1f;color:${c.color}">${esc(c.type)}</span></span><span><button class="btn ghost btn-xs" data-action="add-subcategory" data-parent="${esc(c.name)}" title="Add a subcategory under ${esc(c.name)}">+ Sub</button> <button class="btn ghost btn-xs" data-action="dup-builtin-category" data-builtin="${esc(c.originalName)}" title="Copy this built-in category">Duplicate</button> <button class="btn ghost btn-xs" data-action="edit-builtin-category" data-builtin="${esc(c.originalName)}" title="Edit name, type, icon, or color">Edit</button></span></div>${children}`;
   }).join("")
     : `<p class="note">No built-in categories match this filter.</p>`;
 }
@@ -1524,7 +1497,7 @@ function customCategoryRowsHTML(){
     return true;
   });
   const filtered = topLevel.filter(c => categoryMatchesSettingsFilter(c, "custom"));
-  const rowHTML = (c, showSubButton) => `<div class="kv"><span><span class="swatch" style="background:${c.color};display:inline-block;margin-right:8px"></span><span class="hexcode muted" data-copyhex="${esc(c.color)}" title="Copy ${esc(c.color)}">${esc(c.color)}</span>${esc(c.icon||"📦")} <b>${esc(c.name)}</b> <span class="badge" style="background:${c.color}1f;color:${c.color}">${esc(c.type)}</span></span><span>${showSubButton ? `<button class="btn ghost btn-xs" data-action="add-subcategory" data-parent="${esc(c.name)}" title="Add a subcategory under ${esc(c.name)}">+ Sub</button> ` : ""}<button class="btn ghost btn-xs" data-action="dup-category" data-id="${c.id}" title="Copy this category and edit the copy">Duplicate</button> <button class="btn ghost btn-xs" data-action="edit-category" data-id="${c.id}" title="Edit name, type, icon, or color">Edit</button> <button class="btn danger-ghost btn-xs" data-action="del-category" data-id="${c.id}">Delete</button></span></div>`;
+  const rowHTML = (c, showSubButton) => `<div class="kv"><span><span class="swatch" style="background:${c.color};display:inline-block;margin-right:8px"></span>${esc(c.icon||"📦")} <b>${esc(c.name)}</b> <span class="badge" style="background:${c.color}1f;color:${c.color}">${esc(c.type)}</span></span><span>${showSubButton ? `<button class="btn ghost btn-xs" data-action="add-subcategory" data-parent="${esc(c.name)}" title="Add a subcategory under ${esc(c.name)}">+ Sub</button> ` : ""}<button class="btn ghost btn-xs" data-action="dup-category" data-id="${c.id}" title="Copy this category and edit the copy">Duplicate</button> <button class="btn ghost btn-xs" data-action="edit-category" data-id="${c.id}" title="Edit name, type, icon, or color">Edit</button> <button class="btn danger-ghost btn-xs" data-action="del-category" data-id="${c.id}">Delete</button></span></div>`;
   return filtered.length ? filtered.map(c => {
     const isSub = !!subcategoryParts(c.name);
     const children = isSub ? [] : subcategoriesOf(c.name).filter(subcategoryVisible).map(subcategoryRowHTML).join("");
