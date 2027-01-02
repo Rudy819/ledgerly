@@ -210,7 +210,7 @@ tr.drillable:hover td{background:#f0fdf9}
   <aside class="sidebar">
     <div class="logo">
       <div class="logo-icon">💰</div>
-      <div><div class="logo-name">Ledgerly</div><div class="logo-sub">Personal Finance</div><div class="logo-ver" id="appVersion" title="Ledgerly version 1.8.2">v1.8.2</div></div>
+      <div><div class="logo-name">Ledgerly</div><div class="logo-sub">Personal Finance</div><div class="logo-ver" id="appVersion" title="Ledgerly version 1.9.0">v1.9.0</div></div>
     </div>
     <div class="networth">
       <div class="lbl">Net Worth</div>
@@ -416,12 +416,30 @@ function findParentCategory(parentName){
 const STORE_KEY = "ledgerly_finance_v1";
 
 /* ================= App version & "What's new" splash ================= */
-const APP_VERSION = "1.8.2";
+const APP_VERSION = "1.9.0";
 const APP_CHANGELOG = {
+  "1.9.0": [
+    "🎉 New in 1.9.0: statement import now automatically recognizes Bank of America, Barclays, Bask Bank, Capital One, Discover, Chase, Citi, Comenity, MSGCU, PNC, Synchrony, Wells Fargo and Huntington Bank (checking, Mastercard and mortgage) — payments, deposits and credits post as income while purchases and withdrawals post as expenses, with reference numbers, summary tables and wrapped lines handled for you. Password-protected statement PDFs that open without entering a password (like Chase) import correctly too.",
+    "🏦 PDF statements that use custom embedded fonts (like Bank of America) now import correctly, and BofA card statements are recognized automatically — payments as income, purchases as expenses, with clean descriptions. CSV imports no longer glue reference numbers onto descriptions.",
+    "🏦 Barclays savings statements now import cleanly from both PDF and CSV — deposits and interest as income, withdrawals as expenses, with full wrapped descriptions (including payroll lines). PDF text extraction is also more robust for statements that store text in form blocks.",
+    "🏦 Bask Bank savings statements are recognized too — interest posts as income and withdrawals are identified for you from the running balance, in both PDF and CSV imports.",
+    "🏦 Capital One and Discover card statements are recognized automatically — payments and credits post as income, purchases and fees as expenses, with correct statement years inferred. Their CSV payment rows also tidy into Other Income.",
+    "🏦 Chase card statements are recognized automatically — purchases post as expenses, while payments and returns (shown as negative amounts) post as income. Chase's protected statement PDFs, which open without a password, now import correctly too.",
+    "🏦 Citi card statements are recognized automatically — purchases post as expenses and payments/credits as income, dated by their posting date. Statement phone numbers and ZIP codes are no longer mistaken for account digits.",
+    "🏦 Comenity card statements are recognized automatically — payments post as income and purchases as expenses, in both PDF and CSV imports.",
+    "🏦 MSGCU checking statements are recognized automatically — deposits post as income and withdrawals as expenses, from both PDF and CSV. CSV descriptions with line breaks now tidy onto one line.",
+    "🏦 PNC card statements are recognized automatically — purchases and interest charges post as expenses, payments (shown with a trailing minus) as income, in both PDF and CSV imports.",
+    "🏦 Synchrony store-card statements (like Lowe's) are recognized automatically — payments and store credits post as income, purchases as expenses, with promotional balance tables left out. CSV reference codes no longer leak into descriptions.",
+    "🏦 Huntington Bank mortgage statements are recognized automatically — the Transaction Activity section imports each payment received (including principal curtailments) as income, with the character-spaced reprint text reassembled and the summary breakdowns left out.",
+    "🏦 Huntington Bank Mastercard statements are recognized automatically — the Payments and Credits section posts as income with reference-number fragments stripped and the APR tables left out, and CSV imports now honor the bank Debit/Credit flag (C posts as income, D as expense) instead of guessing from the amount sign.",
+    "🏦 Huntington Bank Asterisk-Free Checking is recognized automatically — the Deposit / Credit Activity (+) section imports as income and the Other Withdrawal / Debit Activity (−) section as expense, with wrapped amounts reassembled and the Balance Activity grid left out. CSV imports drop the stray leading comma and the bank-supplied \"Credit Card Payment\" category.",
+    "🏦 Wells Fargo card statements are recognized automatically — payments and credits post as income, purchases and balance transfers as expenses, with reference numbers kept out of descriptions.",
+  ],
   "1.8.2": [
     "🌿 Subcategories are here: nest categories like Auto: Insurance, Dining: Pizza or Utilities: Water. Defaults are included for Auto (Insurance, Parking), Dining, Travel and Utilities — add your own with the + Sub button in Settings → Categories, and they appear grouped under their parent in every category dropdown.",
     "🧮 Parent budgets, filters and reports include their subcategories, while a subcategory budget or filter counts only that subcategory.",
     "📊 Reports and the dashboard spending donut roll subcategories up under their parent category — click a parent (▸) to expand it and see its subcategories with their own amounts.",
+    "🔧 Fixes: subcategories no longer disappear after restoring demo data or starting fresh, and CSV imports handle bank files with separate Date/Time columns correctly (times are no longer mistaken for descriptions).",
     "🚗 The car category is now called Auto, and Dividends is now Dividends / Interest — your existing transactions, budgets and bills were moved over automatically.",
     "✏️ Renaming a parent category renames its subcategories everywhere; deleting a subcategory moves its transactions back to the parent."
   ],
@@ -579,7 +597,12 @@ function seedState(){
       {id:uid()+"g2", name:"Trip to Japan", target:3500, current:1875, deadline:addMonths(ymOf(now),5)+"-15", color:"#e11d48", icon:"✈️"},
       {id:uid()+"g3", name:"New Laptop", target:2500, current:1100, deadline:addMonths(ymOf(now),3)+"-01", color:"#2563eb", icon:"💻"}
     ],
-    customCategories: [],
+    customCategories: DEFAULT_SUBCATEGORIES.flatMap(([parentOriginal, children]) => {
+      const meta = CATEGORIES[parentOriginal] || {icon:"📦", color:"#64748b"};
+      return children.map(child => ({id:uid()+child, name:parentOriginal+": "+child, type:BUILTIN_CATEGORY_TYPES[parentOriginal] || "expense", icon:meta.icon, color:meta.color}));
+    }),
+    subcategoryDefaultsSeeded: true,
+    renames182Done: true,
     categoryOverrides: {},
     recurring: recurring,
     merchantMemory: demoMemory,
@@ -1092,7 +1115,6 @@ function settingsHTML(){
   const s = state.settings;
   return `
   <h2 class="sec">Settings &amp; Backup</h2><p class="sec-sub">Your data lives only in this app, on this device. Export backups regularly.</p>
-  ${categoriesSettingsHTML()}
   <div class="settings-grid">
     <div class="card"><h3>👤 Profile</h3>
       <form id="settingsForm">
@@ -1119,6 +1141,9 @@ function settingsHTML(){
       <div class="kv"><span>Budgets</span><b>${state.budgets.length}</b></div>
       <div class="kv"><span>Savings goals</span><b>${state.goals.length}</b></div>
     </div>
+  </div>
+  ${categoriesSettingsHTML()}
+  <div class="settings-grid">
     <div class="card"><h3>🧪 Demo Data</h3>
       <p class="note" style="margin-bottom:14px">Made a mess while exploring? Restore the sample dataset, or start completely fresh with your own accounts.</p>
       <div style="display:flex;gap:9px;flex-wrap:wrap">
@@ -1360,7 +1385,7 @@ function categoriesSettingsHTML(){
   const titleStyle = "font-size:12px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);margin-bottom:8px";
   const builtinSection = showBuiltinCategories() ? `<div><div style="${titleStyle}">Built-in</div>${builtinCategoryRowsHTML()}</div>` : "";
   const customSection = showCustomCategories() ? `<div><div style="${titleStyle}">Custom</div>${customCategoryRowsHTML()}<hr class="sep"><button class="btn btn-sm" data-action="add-category">＋ Add category</button></div>` : "";
-  return `<div class="card" style="margin-bottom:16px"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap"><div style="flex:1;min-width:260px"><h3 style="margin-bottom:4px">🏷️ Categories</h3><div class="note">Use <b>Duplicate</b> to copy a category, or <b>Edit</b> to rename it / update its type, icon, or color. Renames update existing transactions, budgets, recurring bills, learned merchants, pending suggestions, and the offline categorization rules. Built-in duplicates become custom categories; only custom categories can be deleted. Use <b>+ Sub</b> on any category to add subcategories (shown indented underneath it) — they appear grouped under the parent in dropdowns, and parent budgets/filters/reports include them. The internal Transfer category stays fixed.</div></div>${categoryFilterButtonsHTML()}</div><hr class="sep"><div class="grid-2eq" style="margin-bottom:0">${builtinSection}${customSection}</div></div>`;
+  return `<div class="card" style="margin:16px 0"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap"><div style="flex:1;min-width:260px"><h3 style="margin-bottom:4px">🏷️ Categories</h3><div class="note">Use <b>Duplicate</b> to copy a category, or <b>Edit</b> to rename it / update its type, icon, or color. Renames update existing transactions, budgets, recurring bills, learned merchants, pending suggestions, and the offline categorization rules. Built-in duplicates become custom categories; only custom categories can be deleted. Use <b>+ Sub</b> on any category to add subcategories (shown indented underneath it) — they appear grouped under the parent in dropdowns, and parent budgets/filters/reports include them. The internal Transfer category stays fixed.</div></div>${categoryFilterButtonsHTML()}</div><hr class="sep"><div class="grid-2eq" style="margin-bottom:0">${builtinSection}${customSection}</div></div>`;
 }
 function renamedCategoryString(value, oldName, newName){
   if(value === oldName) return newName;
@@ -2019,7 +2044,7 @@ function rowsFromCSV(text, filename){
   const norm = v => String(v||"").toLowerCase().replace(/[^a-z0-9]+/g," ").replace(/\s+/g," ").trim();
   const aliases = {
     date:["date","posted date","posting date","transaction date","trans date"],
-    desc:["description","desc","name","payee","memo","transaction","details","particulars"],
+    desc:["description","desc","merchant","name","payee","memo","transaction","details","particulars","narration"],
     amount:["amount","value","net amount","transaction amount","total"],
     debit:["debit","withdrawal","withdrawals","money out","paid out"],
     credit:["credit","deposit","deposits","money in","paid in"],
@@ -2027,17 +2052,94 @@ function rowsFromCSV(text, filename){
     memo:["memo","notes","reference","check number"],
     type:["type","transaction type","kind"]
   };
-  function findIdx(row, kind){
-    for(const a of aliases[kind]){
-      for(let i=0;i<row.length;i++){ if(norm(row[i]) === a || norm(row[i]).includes(a)) return i; }
-    }
+  function findIdx(row, kind, exclude){
+    const ex = exclude || new Set();
+    const skipCol = (i) => {
+      if(ex.has(i)) return true;
+      if(kind === "desc" && /(^| )time( |$)/.test(norm(row[i]))) return true;
+      return false;
+    };
+    for(const a of aliases[kind]) for(let i=0;i<row.length;i++){ if(!skipCol(i) && norm(row[i]) === a) return i; }
+    for(const a of aliases[kind]) for(let i=0;i<row.length;i++){ if(!skipCol(i) && norm(row[i]).includes(a)) return i; }
     return -1;
   }
+  function detectIdx(header){
+    const o = {};
+    o.date = findIdx(header, "date");
+    o.amount = findIdx(header, "amount");
+    o.debit = findIdx(header, "debit");
+    o.credit = findIdx(header, "credit");
+    const ex = new Set([o.date, o.amount, o.debit, o.credit].filter(i => i >= 0));
+    o.desc = findIdx(header, "desc", ex);
+    o.category = findIdx(header, "category");
+    o.memo = findIdx(header, "memo");
+    o.type = findIdx(header, "type");
+    return o;
+  }
   const idx = {};
-  for(const k in aliases) idx[k] = findIdx(grid[0], k);
   let start = 0;
-  if(idx.date >= 0 || idx.desc >= 0 || idx.amount >= 0 || idx.debit >= 0 || idx.credit >= 0) start = 1;
-  else { idx.date = 0; idx.desc = 1; idx.amount = 2; }
+  let headerFound = false;
+  for(let r = 0; r < Math.min(grid.length, 6) && !headerFound; r++){
+    const cand = detectIdx(grid[r]);
+    if(cand.date >= 0 && cand.desc >= 0 && (cand.amount >= 0 || cand.debit >= 0 || cand.credit >= 0)){
+      Object.assign(idx, cand); start = r + 1; headerFound = true;
+    }
+  }
+  if(!headerFound){
+    Object.assign(idx, detectIdx(grid[0]));
+    if(idx.date >= 0 || idx.desc >= 0 || idx.amount >= 0 || idx.debit >= 0 || idx.credit >= 0) start = 1;
+    else {
+      // No header row: sniff column types from the data itself.
+      const sampleRows = grid.slice(0, Math.min(grid.length, 15));
+      const colScore = (test) => grid[0].map((_, c) => sampleRows.reduce((nn, r) => nn + (String(r[c] || "").trim() && test(String(r[c]).trim()) ? 1 : 0), 0));
+      const dateScores = colScore(v => !!parseDateFlex(v, fallbackYear));
+      const maxDate = Math.max(...dateScores, 0);
+      idx.date = maxDate > 0 ? dateScores.indexOf(maxDate) : 0;
+      const amtScores = colScore(v => cleanMoneyToNumber(v) !== null).map((sc, c) => c === idx.date ? -1 : sc);
+      const maxAmt = Math.max(...amtScores, 0);
+      idx.amount = maxAmt > 0 ? amtScores.indexOf(maxAmt) : 2;
+      let bestDesc = -1, bestDescScore = -Infinity;
+      for(let c = 0; c < grid[0].length; c++){
+        if(c === idx.date || c === idx.amount) continue;
+        let sc = 0;
+        for(const r of sampleRows){
+          const v = String(r[c] || "").trim();
+          if(!v) continue;
+          if(/^\d{1,2}:\d{2}/.test(v)) sc -= 3;
+          else if(cleanMoneyToNumber(v) !== null) sc -= 2;
+          else if(parseDateFlex(v, fallbackYear)) sc -= 3;
+          else if(/[a-zA-Z]/.test(v)) sc += 2;
+        }
+        if(sc > bestDescScore){ bestDescScore = sc; bestDesc = c; }
+      }
+      idx.desc = bestDesc >= 0 ? bestDesc : 1;
+      start = 0;
+    }
+  }
+  let cardStyle = false;
+  let cardKeywordOnly = false;
+  const strongPayKwCSV = /\b(online banking payment|credit card payment|autopay|automatic payment|payment received|payment - thank you|payment thank you)\b/i;
+  if(headerFound && idx.amount >= 0 && idx.debit < 0 && idx.credit < 0 && idx.desc >= 0){
+    const incomeKw = /\b(payroll|salary|direct deposit|deposit|interest|dividend|refund|reimbursement|pension|benefits?|social security)\b/i;
+    let anyAmt = false, anyNeg = false, anyIncomeKw = false, anyStrongPayNeg = false, anyPosNonPay = false;
+    for(let r = start; r < grid.length; r++){
+      const row = grid[r];
+      const v = cleanMoneyToNumber(row[idx.amount]);
+      const d = String(row[idx.desc] || "");
+      if(v !== null){
+        anyAmt = true;
+        if(v < 0) anyNeg = true;
+        else if(v > 0 && !strongPayKwCSV.test(d)) anyPosNonPay = true;
+      }
+      if(incomeKw.test(d)) anyIncomeKw = true;
+      if(v !== null && v < 0 && strongPayKwCSV.test(d)) anyStrongPayNeg = true;
+    }
+    if(anyAmt && !anyIncomeKw){
+      if(!anyNeg) cardStyle = true;
+      else if(anyStrongPayNeg && anyPosNonPay) cardStyle = true;
+      else if(anyStrongPayNeg) cardKeywordOnly = true;
+    }
+  }
   const rows = [];
   for(let r = start; r < grid.length; r++){
     const row = grid[r];
@@ -2046,8 +2148,24 @@ function rowsFromCSV(text, filename){
     let desc = idx.desc >= 0 ? String(row[idx.desc] || "").trim() : "";
     if(idx.memo >= 0 && idx.memo !== idx.desc){
       const memo = String(row[idx.memo] || "").trim();
-      if(memo && memo !== desc) desc = (desc ? desc + " • " : "") + memo;
+      const memoIsText = memo && /[a-zA-Z]/.test(memo) && !/^\d[\d\s,\-]{9,}$/.test(memo) && !(/^[A-Za-z0-9]{8,}$/.test(memo) && /\d/.test(memo));
+      if(memoIsText && memo !== desc) desc = (desc ? desc + " • " : "") + memo;
     }
+    if(headerFound){
+      const claimed = new Set([idx.date, idx.amount, idx.debit, idx.credit, idx.desc, idx.category, idx.memo, idx.type].filter(i => i >= 0));
+      for(let c = 0; c < row.length; c++){
+        if(claimed.has(c)) continue;
+        const hdrNorm = norm(grid[start - 1] && grid[start - 1][c]);
+        if(hdrNorm && /(account|status|balance|check|number|code|type|date|time|location)/.test(hdrNorm)) continue;
+        const extra = String(row[c] || "").trim();
+        if(!extra || !/[a-zA-Z]/.test(extra)) continue;
+        if(cleanMoneyToNumber(extra) !== null) continue;
+        if(parseDateFlex(extra, fallbackYear)) continue;
+        if(/^\d{1,2}:\d{2}/.test(extra)) continue;
+        desc = (desc ? desc + " " : "") + extra;
+      }
+    }
+    desc = desc.replace(/\s+/g, " ").trim().replace(/^[,;]+\s*/, "").replace(/[,;]+$/, "").trim();
     if(!desc || norm(desc) === "description") continue;
     let signed = idx.amount >= 0 ? cleanMoneyToNumber(row[idx.amount]) : null;
     if((signed === null || signed === undefined) && (idx.debit >= 0 || idx.credit >= 0)){
@@ -2065,10 +2183,32 @@ function rowsFromCSV(text, filename){
       if(tcol.includes("credit") || tcol.includes("deposit") || tcol.includes("income")) signed = abs;
       else signed = -abs; // default to expense — editable in the preview
     }
-    const type = signed < 0 ? "expense" : "income";
+    if(cardStyle) signed = -signed;
+    let type = signed < 0 ? "expense" : "income";
+    if((cardStyle || cardKeywordOnly) && strongPayKwCSV.test(desc)) type = "income";
     const catRaw = idx.category >= 0 ? String(row[idx.category] || "").trim() : "";
+    const catNorm = norm(catRaw);
+    const catDirRe = /^(payments?|credits?|charges?|purchases?|debits?|deposits?|withdrawals?|sales?|autopay)( (payments?|credits?|charges?|purchases?|debits?|deposits?|withdrawals?|sales?|autopay))*$/;
+    const catDirectional = catNorm !== "" && catDirRe.test(catNorm);
+    if(catDirectional){
+      const hasIncomeWord = /\b(payments?|credits?|deposits?|autopay)\b/.test(catNorm);
+      const hasExpenseWord = /\b(charges?|purchases?|debits?|withdrawals?|sales?)\b/.test(catNorm);
+      if(hasIncomeWord && !hasExpenseWord) type = "income";
+      else if(hasExpenseWord && !hasIncomeWord) type = "expense";
+    }
+    if(headerFound){
+      for(const fc of [idx.type, idx.credit, idx.debit]){
+        if(fc < 0) continue;
+        const fh = norm(grid[start - 1] && grid[start - 1][fc]);
+        if(!/debit|credit|flag/.test(fh)) continue;
+        const fv = String(row[fc] || "").trim();
+        if(/^[c]$/i.test(fv) || /^cr$/i.test(fv)){ type = "income"; break; }
+        if(/^[d]$/i.test(fv) || /^db$/i.test(fv)){ type = "expense"; break; }
+      }
+    }
+    const catJunk = ["uncategorized","other","misc","unknown"].includes(catNorm) || catDirectional || /\bcard payments?\b/.test(catNorm) || (type === "income" && /\b(payment|credit)\b/.test(catNorm));
     let category;
-    if(catRaw && !["uncategorized","other","misc","unknown"].includes(norm(catRaw)))
+    if(catRaw && !catJunk)
       category = canonicalCategoryName(catRaw) || catRaw.slice(0,40);
     else category = guessCategory(desc, type);
     rows.push({date:iso, description:desc.slice(0,100), amount:Math.round(Math.abs(signed)*100)/100, type:type, category:category, included:true});
@@ -2100,7 +2240,7 @@ function pdfTokenize(content){
     while(i < n){
       const c = content[i];
       if(c === "%"){ while(i < n && content[i] !== "\n" && content[i] !== "\r") i++; }
-      else if(isDelim(c) && c !== "[" && c !== "(" && c !== "<" && c !== "/") i++;
+      else if(isDelim(c) && c !== "[" && c !== "(" && c !== "<" && c !== "/" && c !== "]") i++;
       else break;
     }
   }
@@ -2139,12 +2279,18 @@ function pdfTokenize(content){
     while(i < n){
       skipWs();
       if(i >= n) break;
+      if(arr.length > 100000) break;
       const c = content[i];
       if(c === "]"){ i++; break; }
       else if(c === "(") arr.push({str:parseLiteral()});
       else if(c === "<" && content[i+1] !== "<") arr.push({str:parseHex()});
       else if(c === "[") arr.push({arr:parseArray()});
-      else { const st = i; while(i < n && !isDelim(content[i])) i++; arr.push(content.slice(st,i)); }
+      else if(c === "/"){
+        i++; const ns = i;
+        while(i < n && !isDelim(content[i])) i++;
+        arr.push({name:content.slice(ns,i)});
+      }
+      else { const st = i; while(i < n && !isDelim(content[i])) i++; if(i === st){ arr.push(content[i]); i++; } else arr.push(content.slice(st,i)); }
     }
     return arr;
   }
@@ -2171,15 +2317,35 @@ function pdfTokenize(content){
   }
   return tokens;
 }
-function pdfContentToItems(content){
+function pdfMatMultiply(outer, inner){
+  return [
+    outer[0]*inner[0] + outer[2]*inner[1],
+    outer[1]*inner[0] + outer[3]*inner[1],
+    outer[0]*inner[2] + outer[2]*inner[3],
+    outer[1]*inner[2] + outer[3]*inner[3],
+    outer[0]*inner[4] + outer[2]*inner[5] + outer[4],
+    outer[1]*inner[4] + outer[3]*inner[5] + outer[5]
+  ];
+}
+function pdfContentToItems(content, getDecoder, onDo, initialMatrix){
   const tokens = pdfTokenize(content);
   const stack = []; const items = [];
   let x = 0, y = 0, startX = 0, fs = 12, leading = 14;
+  let currentFont = null;
+  let ctm = initialMatrix ? initialMatrix.slice() : [1,0,0,1,0,0];
+  const ctmStack = [];
   const numAt = k => { const t = stack[stack.length+k]; return t && typeof t.num === "number" ? t.num : parseFloat(t && (t.num !== undefined ? t.num : t)); };
   function showText(txt, extra){
-    const str = String(txt == null ? "" : txt);
+    let str = String(txt == null ? "" : txt);
     if(!str) return;
-    items.push({x:x, y:y, text:str, fs:fs});
+    if(getDecoder){
+      try{ const dec = getDecoder(currentFont); if(dec) str = dec(str); }catch(e){}
+    }
+    if(!str) return;
+    const wx = ctm[0]*x + ctm[2]*y + ctm[4];
+    const wy = ctm[1]*x + ctm[3]*y + ctm[5];
+    const fsEff = fs * (Math.sqrt(ctm[0]*ctm[0] + ctm[1]*ctm[1]) || 1);
+    items.push({x:wx, y:wy, text:str, fs:fsEff});
     x += str.length * fs * 0.48 + (extra || 0);
   }
   for(const tok of tokens){
@@ -2187,7 +2353,7 @@ function pdfContentToItems(content){
     const op = tok.op;
     try{
       if(op === "BT"){ x = 0; y = 0; startX = 0; }
-      else if(op === "Tf"){ const v = numAt(-1); if(isFinite(v)) fs = v; }
+      else if(op === "Tf"){ const v = numAt(-1); if(isFinite(v)) fs = v; const nt = stack[stack.length-2]; if(nt && nt.name) currentFont = nt.name; }
       else if(op === "TL"){ const v = numAt(-1); if(isFinite(v)) leading = v; }
       else if(op === "Td" || op === "TD"){ const ty = numAt(-1)||0, tx = numAt(-2)||0; x += tx; y += ty; startX = x; if(op === "TD") leading = -ty; }
       else if(op === "Tm"){ const e = numAt(-2)||0, f = numAt(-1)||0; x = e; y = f; startX = x; }
@@ -2204,6 +2370,16 @@ function pdfContentToItems(content){
           showText(txt, extra);
         }
       }
+      else if(op === "q"){ ctmStack.push(ctm.slice()); }
+      else if(op === "Q"){ if(ctmStack.length) ctm = ctmStack.pop(); }
+      else if(op === "cm"){
+        const m = [numAt(-6), numAt(-5), numAt(-4), numAt(-3), numAt(-2), numAt(-1)];
+        if(m.every(v => isFinite(v))) ctm = pdfMatMultiply(m, ctm);
+      }
+      else if(op === "Do"){
+        const nt = stack[stack.length-1];
+        if(onDo && nt && nt.name){ try{ onDo(nt.name, ctm.slice()); }catch(e){} }
+      }
       else if(op === "'" || op === '"'){
         y -= leading; x = startX;
         const t = stack[stack.length-1];
@@ -2219,7 +2395,7 @@ function groupPdfItems(items){
     .sort((a,b) => (b.y - a.y) || (a.x - b.x));
   const groups = [];
   for(const it of sorted){
-    const tol = Math.max(2, (it.fs || 12) * 0.35);
+    const tol = Math.max(2, Math.min(10, (it.fs || 12) * 0.35));
     let g = groups[groups.length-1];
     if(!g || Math.abs(it.y - g.y) > tol){ g = {y:it.y, items:[]}; groups.push(g); }
     g.items.push(it);
@@ -2238,6 +2414,248 @@ function groupPdfItems(items){
     return line.replace(/\s+/g," ").trim();
   }).filter(Boolean);
 }
+
+/* --- PDF Standard security handler (empty password) for encrypted statements --- */
+const PDF_ENC_PADDING = new Uint8Array([0x28,0xBF,0x4E,0x5E,0x4E,0x75,0x8A,0x41,0x64,0x00,0x4E,0x56,0xFF,0xFA,0x01,0x08,0x2E,0x2E,0x00,0xB6,0xD0,0x68,0x3E,0x80,0x2F,0x0C,0xA9,0xFE,0x64,0x53,0x69,0x7A]);
+function md5Bytes(input){
+  const K = [0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,0x698098d8,0x8b44f7af,0xffff5bb1,0x895cd7be,0x6b901122,0xfd987193,0xa679438e,0x49b40821,0xf61e2562,0xc040b340,0x265e5a51,0xe9b6c7aa,0xd62f105d,0x02441453,0xd8a1e681,0xe7d3fbc8,0x21e1cde6,0xc33707d6,0xf4d50d87,0x455a14ed,0xa9e3e905,0xfcefa3f8,0x676f02d9,0x8d2a4c8a,0xfffa3942,0x8771f681,0x6d9d6122,0xfde5380c,0xa4beea44,0x4bdecfa9,0xf6bb4b60,0xbebfbc70,0x289b7ec6,0xeaa127fa,0xd4ef3085,0x04881d05,0xd9d4d039,0xe6db99e5,0x1fa27cf8,0xc4ac5665,0xf4292244,0x432aff97,0xab9423a7,0xfc93a039,0x655b59c3,0x8f0ccc92,0xffeff47d,0x85845dd1,0x6fa87e4f,0xfe2ce6e0,0xa3014314,0x4e0811a1,0xf7537e82,0xbd3af235,0x2ad7d2bb,0xeb86d391];
+  const S = [7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
+  const n = input.length;
+  const bitLenLo = (n << 3) >>> 0;
+  const bitLenHi = Math.floor(n / 0x20000000) >>> 0;
+  const paddedLen = (((n + 8) >> 6) + 1) << 6;
+  const msg = new Uint8Array(paddedLen);
+  msg.set(input);
+  msg[n] = 0x80;
+  const dv = new DataView(msg.buffer);
+  dv.setUint32(paddedLen - 8, bitLenLo, true);
+  dv.setUint32(paddedLen - 4, bitLenHi, true);
+  let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+  const M = new Uint32Array(16);
+  for(let off = 0; off < paddedLen; off += 64){
+    for(let i = 0; i < 16; i++) M[i] = dv.getUint32(off + i * 4, true);
+    let A = a0, B = b0, C = c0, D = d0;
+    for(let i = 0; i < 64; i++){
+      let F, g;
+      if(i < 16){ F = (B & C) | (~B & D); g = i; }
+      else if(i < 32){ F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+      else if(i < 48){ F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+      else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+      F = (F + A + K[i] + M[g]) | 0;
+      A = D; D = C; C = B;
+      const rot = S[i];
+      B = (B + ((F << rot) | (F >>> (32 - rot)))) | 0;
+    }
+    a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0;
+  }
+  const out = new Uint8Array(16);
+  const odv = new DataView(out.buffer);
+  odv.setUint32(0, a0 >>> 0, true); odv.setUint32(4, b0 >>> 0, true);
+  odv.setUint32(8, c0 >>> 0, true); odv.setUint32(12, d0 >>> 0, true);
+  return out;
+}
+function rc4Crypt(key, data){
+  const S = new Uint8Array(256);
+  for(let i = 0; i < 256; i++) S[i] = i;
+  let j = 0;
+  for(let i = 0; i < 256; i++){
+    j = (j + S[i] + key[i % key.length]) & 255;
+    const t = S[i]; S[i] = S[j]; S[j] = t;
+  }
+  const out = new Uint8Array(data.length);
+  let i = 0; j = 0;
+  for(let k = 0; k < data.length; k++){
+    i = (i + 1) & 255; j = (j + S[i]) & 255;
+    const t = S[i]; S[i] = S[j]; S[j] = t;
+    out[k] = data[k] ^ S[(S[i] + S[j]) & 255];
+  }
+  return out;
+}
+function pdfConcatBytes(){
+  let total = 0;
+  for(let i = 0; i < arguments.length; i++) total += arguments[i].length;
+  const out = new Uint8Array(total);
+  let off = 0;
+  for(let i = 0; i < arguments.length; i++){ out.set(arguments[i], off); off += arguments[i].length; }
+  return out;
+}
+function pdfBytesEqual(a, b){
+  if(!a || !b || a.length !== b.length) return false;
+  for(let i = 0; i < a.length; i++) if(a[i] !== b[i]) return false;
+  return true;
+}
+function pdfLiteralBytesAt(text, start){
+  const out = [];
+  let depth = 0, j = start;
+  while(j < text.length){
+    const c = text[j];
+    if(c === "\\"){
+      const nx = text[j + 1];
+      if(nx === undefined) break;
+      if(nx === "n"){ out.push(10); j += 2; }
+      else if(nx === "r"){ out.push(13); j += 2; }
+      else if(nx === "t"){ out.push(9); j += 2; }
+      else if(nx === "b"){ out.push(8); j += 2; }
+      else if(nx === "f"){ out.push(12); j += 2; }
+      else if(nx >= "0" && nx <= "7"){
+        let k = j + 1, oct = "";
+        while(k < text.length && oct.length < 3 && text[k] >= "0" && text[k] <= "7"){ oct += text[k]; k++; }
+        out.push(parseInt(oct, 8) & 255); j = k;
+      }
+      else if(nx === "\r"){ j += 2; if(text[j] === "\n") j++; }
+      else if(nx === "\n"){ j += 2; }
+      else { out.push(nx.charCodeAt(0) & 255); j += 2; }
+    }
+    else if(c === "("){ depth++; if(depth > 1) out.push(40); j++; }
+    else if(c === ")"){ depth--; if(depth === 0) return new Uint8Array(out); out.push(41); j++; }
+    else { out.push(c.charCodeAt(0) & 255); j++; }
+  }
+  return new Uint8Array(out);
+}
+function pdfDictStringBytes(dictText, key){
+  if(!dictText) return null;
+  const re = new RegExp(key.replace(/\//g, "\\/") + "(?![A-Za-z0-9])\\s*");
+  const m = re.exec(dictText);
+  if(!m) return null;
+  const i = m.index + m[0].length;
+  if(dictText[i] === "(") return pdfLiteralBytesAt(dictText, i);
+  if(dictText[i] === "<"){
+    const end = dictText.indexOf(">", i);
+    if(end < 0) return null;
+    const hex = dictText.slice(i + 1, end).replace(/\s+/g, "");
+    const out = [];
+    for(let k = 0; k + 1 < hex.length; k += 2) out.push(parseInt(hex.substr(k, 2), 16) & 255);
+    return new Uint8Array(out);
+  }
+  return null;
+}
+function pdfTrailerID0(latin){
+  const re = /\/ID\s*\[\s*<([0-9A-Fa-f]+)>/g;
+  let m, first = null, afterTrailer = null;
+  const trailerPos = latin.lastIndexOf("trailer");
+  while((m = re.exec(latin))){
+    if(first === null) first = m[1];
+    if(trailerPos >= 0 && m.index > trailerPos) afterTrailer = m[1];
+  }
+  const hex = afterTrailer || first;
+  if(!hex) return null;
+  const out = [];
+  for(let k = 0; k + 1 < hex.length; k += 2) out.push(parseInt(hex.substr(k, 2), 16) & 255);
+  return new Uint8Array(out);
+}
+function pdfObjectKey(enc, num, gen){
+  const tail = new Uint8Array([num & 255, (num >> 8) & 255, (num >> 16) & 255, gen & 255, (gen >> 8) & 255]);
+  let input = pdfConcatBytes(enc.key, tail);
+  if(enc.method === "aes") input = pdfConcatBytes(input, new Uint8Array([0x73, 0x41, 0x6c, 0x54]));
+  return md5Bytes(input).slice(0, Math.min(enc.n + 5, 16));
+}
+async function decryptPdfStreamBytes(enc, num, gen, raw){
+  if(!enc || enc.method === "none" || !raw || !raw.length) return raw;
+  try{
+    const ok = pdfObjectKey(enc, num || 0, gen || 0);
+    if(enc.method === "aes"){
+      if(typeof crypto === "undefined" || !crypto.subtle) return raw;
+      if(raw.length < 32 || ((raw.length - 16) % 16) !== 0) return raw;
+      const key = await crypto.subtle.importKey("raw", ok, {name:"AES-CBC"}, false, ["decrypt"]);
+      const plain = await crypto.subtle.decrypt({name:"AES-CBC", iv: raw.subarray(0, 16)}, key, raw.subarray(16));
+      return new Uint8Array(plain);
+    }
+    return rc4Crypt(ok, raw);
+  }catch(e){ return raw; }
+}
+function getPdfEncryption(latin, objs){
+  try{
+    if(!latin || latin.indexOf("/Encrypt") < 0) return null;
+    let encText = null;
+    const rm = /\/Encrypt\s+(\d+)\s+\d+\s+R/.exec(latin);
+    if(rm && objs){ const o = objs.get(+rm[1]); if(o) encText = o.dict; }
+    if(!encText){
+      const im = /\/Encrypt\s*<</.exec(latin);
+      if(im) encText = pdfDictAt(latin, im.index + im[0].length - 2);
+    }
+    if(!encText) return null;
+    if(!/\/Filter\s*\/Standard\b/.test(encText)) return null;
+    const intOf = (key, dflt) => {
+      const m = new RegExp(key.replace(/\//g, "\\/") + "\\s+(-?\\d+)").exec(encText);
+      return m ? parseInt(m[1], 10) : dflt;
+    };
+    const V = intOf("/V", 1);
+    const R = intOf("/R", 2);
+    if(R > 4 || V > 4) return null;
+    const P = intOf("/P", 0);
+    const O = pdfDictStringBytes(encText, "/O");
+    const U = pdfDictStringBytes(encText, "/U");
+    const ID0 = pdfTrailerID0(latin);
+    if(!O || !U || !ID0) return null;
+    let keyBits = V === 1 ? 40 : intOf("/Length", 40);
+    if(!keyBits || keyBits < 40 || keyBits > 128) keyBits = 40;
+    const n = keyBits / 8;
+    const pad32 = (pw) => {
+      const base = pw ? pw.subarray(0, 32) : new Uint8Array(0);
+      const out = new Uint8Array(32);
+      out.set(base);
+      for(let i = base.length; i < 32; i++) out[i] = PDF_ENC_PADDING[i - base.length];
+      return out;
+    };
+    const xorKey = (key, iv) => {
+      const k = new Uint8Array(key);
+      for(let j = 0; j < k.length; j++) k[j] ^= iv;
+      return k;
+    };
+    const computeKey = (pw) => {
+      const leP = new Uint8Array(4);
+      new DataView(leP.buffer).setUint32(0, P >>> 0, true);
+      let d = md5Bytes(pdfConcatBytes(pad32(pw), O, leP, ID0));
+      if(R >= 3){ for(let i = 0; i < 50; i++) d = md5Bytes(d.subarray(0, n)); }
+      return d.slice(0, n);
+    };
+    const verifyU = (key) => {
+      if(R <= 2){
+        const calc = rc4Crypt(key, PDF_ENC_PADDING);
+        return pdfBytesEqual(calc, U);
+      }
+      let val = md5Bytes(pdfConcatBytes(PDF_ENC_PADDING, ID0));
+      for(let i = 0; i < 20; i++) val = rc4Crypt(xorKey(key, i), val);
+      return U.length >= 16 && pdfBytesEqual(val.subarray(0, 16), U.subarray(0, 16));
+    };
+    let fileKey = computeKey(new Uint8Array(0));
+    if(!verifyU(fileKey)){
+      let d = md5Bytes(PDF_ENC_PADDING);
+      if(R >= 3){ for(let i = 0; i < 50; i++) d = md5Bytes(d.subarray(0, n)); }
+      const ownerKey = d.slice(0, n);
+      let userPad;
+      if(R <= 2) userPad = rc4Crypt(ownerKey, O);
+      else {
+        let data = O;
+        for(let i = 19; i >= 0; i--) data = rc4Crypt(xorKey(ownerKey, i), data);
+        userPad = data;
+      }
+      const key2 = computeKey(userPad);
+      if(!verifyU(key2)) return null;
+      fileKey = key2;
+    }
+    let method = "rc4";
+    if(V >= 4){
+      const stmF = (/\/StmF\s*\/([A-Za-z0-9]+)/.exec(encText) || [])[1] || "StdCF";
+      if(stmF === "Identity") method = "none";
+      else {
+        const resolveVal = (val) => {
+          if(!val) return null;
+          if(val.inline !== null && val.inline !== undefined) return val.inline;
+          if(objs){ const o = objs.get(val.ref); if(o) return o.dict; }
+          return null;
+        };
+        const cfText = resolveVal(pdfDictValue(encText, "/CF"));
+        const sub = resolveVal(pdfDictValue(cfText, "/" + stmF));
+        const cfm = sub ? (/\/CFM\s*\/([A-Za-z0-9]+)/.exec(sub) || [])[1] : null;
+        if(cfm === "AESV2") method = "aes";
+        else if(cfm === "None") method = "none";
+      }
+    }
+    return {V:V, R:R, n:n, key:fileKey, method:method};
+  }catch(e){ return null; }
+}
+
 async function inflatePdfStream(bytes){
   if(typeof DecompressionStream === "undefined") return null;
   for(const fmt of ["deflate","deflate-raw"]){
@@ -2249,9 +2667,327 @@ async function inflatePdfStream(bytes){
   }
   return null;
 }
+function pdfDictAt(text, startIdx){
+  let depth = 0, i = startIdx;
+  while(i < text.length){
+    if(text.startsWith("<<", i)){ depth++; i += 2; }
+    else if(text.startsWith(">>", i)){ depth--; i += 2; if(depth === 0) return text.slice(startIdx, i); }
+    else i++;
+  }
+  return text.slice(startIdx);
+}
+function pdfDictValue(text, key){
+  if(!text) return null;
+  const re = new RegExp(key.replace(/\//g, "\\/") + "\\s*");
+  const m = re.exec(text);
+  if(!m) return null;
+  let i = m.index + m[0].length;
+  if(text.startsWith("<<", i)) return {inline: pdfDictAt(text, i), ref: null};
+  const rm = /^(\d+)\s+\d+\s+R/.exec(text.slice(i));
+  if(rm) return {inline: null, ref: +rm[1]};
+  return null;
+}
+function parsePdfObjects(latin){
+  const objs = new Map();
+  const re = /(\d+)\s+(\d+)\s+obj\b/g;
+  let m;
+  while((m = re.exec(latin))){
+    const num = +m[1];
+    const bodyStart = re.lastIndex;
+    const probe = latin.slice(bodyStart, bodyStart + 500);
+    if(!/^\s*(<<|\/|\[|\d|-?\d|true|false|null)/.test(probe)) continue;
+    const endIdx = latin.indexOf("endobj", bodyStart);
+    if(endIdx < 0) break;
+    let dictText = latin.slice(bodyStart, endIdx);
+    let streamRange = null;
+    const sPos = dictText.indexOf("stream");
+    if(sPos >= 8){
+      let ds = bodyStart + sPos + 6;
+      if(latin[ds] === "\r" && latin[ds+1] === "\n") ds += 2;
+      else if(latin[ds] === "\n" || latin[ds] === "\r") ds += 1;
+      let de = endIdx;
+      const esPos = latin.lastIndexOf("endstream", endIdx);
+      if(esPos >= ds) de = esPos;
+      while(de > ds && (latin[de-1] === "\n" || latin[de-1] === "\r")) de--;
+      streamRange = [ds, de];
+      dictText = latin.slice(bodyStart, bodyStart + sPos);
+    }
+    objs.set(num, {dict:dictText, streamRange:streamRange, text:null, gen:+m[2]});
+    re.lastIndex = endIdx + 6;
+  }
+  return objs;
+}
+async function expandPdfObjectStreams(objs, latin, bytes, enc){
+  for(const pair of [...objs.entries()]){
+    const o = pair[1];
+    if(!o.streamRange || !/\/ObjStm\b/.test(o.dict)) continue;
+    let txt = null;
+    try{
+      const rawObjStm = await decryptPdfStreamBytes(enc, pair[0], o.gen || 0, bytes.subarray(o.streamRange[0], o.streamRange[1]));
+      const dec = await inflatePdfStream(rawObjStm);
+      if(dec) txt = bytesToLatin1(dec);
+    }catch(e){}
+    if(!txt) continue;
+    const firstM = /\/First\s+(\d+)/.exec(o.dict);
+    const nM = /\/N\s+(\d+)/.exec(o.dict);
+    if(!firstM || !nM) continue;
+    const first = +firstM[1], count = +nM[1];
+    const header = txt.slice(0, first).trim().split(/\s+/).map(Number);
+    for(let i = 0; i < count; i++){
+      const onum = header[i*2], off = header[i*2+1];
+      if(!isFinite(onum) || !isFinite(off)) continue;
+      const endOff = (i + 1 < count) ? header[(i+1)*2+1] : (txt.length - first);
+      if(!isFinite(endOff)) continue;
+      if(!objs.has(onum)){
+        const body = txt.slice(first + off, first + endOff);
+        objs.set(onum, {dict: body, streamRange: null, text: body});
+      }
+    }
+  }
+}
+function parseToUnicodeCMap(text){
+  const map = new Map();
+  const lengths = new Set();
+  const hexClean = h => String(h).replace(/\s+/g, "").toLowerCase();
+  const hexBytes = (h) => { const b = []; for(let i = 0; i + 1 < h.length; i += 2){ const v = parseInt(h.substr(i, 2), 16); if(!isNaN(v)) b.push(v); } return b; };
+  const dstDecode = (hex) => {
+    const b = hexBytes(hex);
+    let out = "";
+    if(b.length >= 2){ for(let i = 0; i + 1 < b.length; i += 2) out += String.fromCharCode((b[i] << 8) | b[i+1]); }
+    else if(b.length === 1) out += String.fromCharCode(b[0]);
+    return out;
+  };
+  const dstIncremented = (hex, inc) => {
+    const b = hexBytes(hex);
+    if(b.length === 1) return String.fromCharCode((b[0] + inc) & 255);
+    const units = [];
+    for(let i = 0; i + 1 < b.length; i += 2) units.push((b[i] << 8) | b[i+1]);
+    let carry = inc;
+    for(let u = units.length - 1; u >= 0 && carry > 0; u--){
+      const v = units[u] + carry;
+      units[u] = v & 0xFFFF;
+      carry = Math.floor(v / 0x10000);
+    }
+    return units.map(u => String.fromCharCode(u)).join("");
+  };
+  let m;
+  const pairRe = /<([0-9a-fA-F]+)>/g;
+  const csRe = /begincodespacerange([\s\S]*?)endcodespacerange/g;
+  while((m = csRe.exec(text))){
+    const hexes = [...m[1].matchAll(pairRe)].map(x => x[1]);
+    hexes.forEach(h => { if(h.length >= 2) lengths.add(h.length / 2); });
+  }
+  const bfRe = /beginbfchar([\s\S]*?)endbfchar/g;
+  while((m = bfRe.exec(text))){
+    const hexes = [...m[1].matchAll(pairRe)].map(x => x[1]);
+    for(let i = 0; i + 1 < hexes.length; i += 2){
+      const src = hexClean(hexes[i]);
+      if(src.length < 2) continue;
+      lengths.add(src.length / 2);
+      map.set(src, dstDecode(hexes[i+1]));
+    }
+  }
+  const brRe = /beginbfrange([\s\S]*?)endbfrange/g;
+  while((m = brRe.exec(text))){
+    const lineRe = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(\[[^\]]*\]|<([0-9a-fA-F]+)>)/g;
+    let lm;
+    while((lm = lineRe.exec(m[1]))){
+      const loHex = hexClean(lm[1]), hiHex = hexClean(lm[2]);
+      const lo = parseInt(loHex, 16), hi = parseInt(hiHex, 16);
+      if(!isFinite(lo) || !isFinite(hi) || hi < lo) continue;
+      lengths.add(loHex.length / 2);
+      if(lm[3].charAt(0) === "["){
+        const dsts = [...lm[3].matchAll(pairRe)].map(x => x[1]);
+        dsts.forEach((d, k) => { if(lo + k <= hi) map.set((lo + k).toString(16).padStart(loHex.length, "0"), dstDecode(d)); });
+      } else {
+        const dstHex = hexClean(lm[4]);
+        for(let c = lo; c <= hi; c++) map.set(c.toString(16).padStart(loHex.length, "0"), dstIncremented(dstHex, c - lo));
+      }
+    }
+  }
+  if(!lengths.size) lengths.add(1);
+  return {map:map, lengths:[...lengths].sort((a, b) => b - a)};
+}
+function makeFontDecoder(cmap){
+  if(!cmap || !cmap.map.size) return null;
+  const lengths = cmap.lengths;
+  return (byteStr) => {
+    let out = "", i = 0;
+    const n = byteStr.length;
+    while(i < n){
+      let matched = false;
+      for(const len of lengths){
+        if(i + len > n) continue;
+        let key = "";
+        for(let k = 0; k < len; k++) key += (byteStr.charCodeAt(i + k) & 255).toString(16).padStart(2, "0");
+        const u = cmap.map.get(key);
+        if(u !== undefined){ out += u; i += len; matched = true; break; }
+      }
+      if(!matched){ out += String.fromCharCode(byteStr.charCodeAt(i) & 255); i++; }
+    }
+    return out;
+  };
+}
+async function extractPdfTextLinesByPage(bytes, latin){
+  const objs = parsePdfObjects(latin);
+  if(!objs.size) return null;
+  const pdfEnc = getPdfEncryption(latin, objs);
+  await expandPdfObjectStreams(objs, latin, bytes, pdfEnc);
+  const fontCache = new Map();
+  async function streamText(num){
+    const o = objs.get(num);
+    if(!o || !o.streamRange) return null;
+    if(o.text !== null && o.text !== undefined) return o.text;
+    let out = null;
+    let raw = bytes.subarray(o.streamRange[0], o.streamRange[1]);
+    raw = await decryptPdfStreamBytes(pdfEnc, num, o.gen || 0, raw);
+    if(/FlateDecode/.test(o.dict)){
+      try{ const dec = await inflatePdfStream(raw); if(dec) out = bytesToLatin1(dec); }catch(e){}
+    }
+    if(out === null) out = latin.slice(o.streamRange[0], o.streamRange[1]);
+    o.text = out;
+    return out;
+  }
+  async function decoderForFontObj(num){
+    if(fontCache.has(num)) return fontCache.get(num);
+    let dec = null;
+    const o = objs.get(num);
+    if(o){
+      const m = /\/ToUnicode\s+(\d+)\s+\d+\s+R/.exec(o.dict);
+      if(m){
+        const cmapText = await streamText(+m[1]);
+        if(cmapText){
+          const cmap = parseToUnicodeCMap(cmapText);
+          if(cmap && cmap.map.size) dec = makeFontDecoder(cmap);
+        }
+      }
+    }
+    fontCache.set(num, dec);
+    return dec;
+  }
+  function resolveDictText(val){
+    if(!val) return null;
+    if(val.inline !== null && val.inline !== undefined) return val.inline;
+    const o = objs.get(val.ref);
+    return o ? o.dict : null;
+  }
+  async function pageFontDecoders(resVal){
+    const decoders = new Map();
+    const resText = resolveDictText(resVal);
+    if(!resText) return decoders;
+    const fontText = resolveDictText(pdfDictValue(resText, "/Font"));
+    if(!fontText) return decoders;
+    const re = /\/([A-Za-z0-9_+\-]+)\s+(\d+)\s+\d+\s+R/g;
+    let mm;
+    while((mm = re.exec(fontText))){
+      decoders.set(mm[1], await decoderForFontObj(+mm[2]));
+    }
+    return decoders;
+  }
+  function contentsRefsOf(dict){
+    const arrM = /\/Contents\s*\[([^\]]*)\]/.exec(dict);
+    if(arrM){
+      const refs = [];
+      const re = /(\d+)\s+\d+\s+R/g; let mm;
+      while((mm = re.exec(arrM[1]))) refs.push(+mm[1]);
+      return refs;
+    }
+    const oneM = /\/Contents\s+(\d+)\s+\d+\s+R/.exec(dict);
+    return oneM ? [+oneM[1]] : [];
+  }
+  const pages = [];
+  const visited = new Set();
+  async function walk(num, inheritedRes){
+    if(visited.has(num)) return;
+    visited.add(num);
+    const o = objs.get(num);
+    if(!o) return;
+    const dict = o.dict;
+    const resVal = pdfDictValue(dict, "/Resources") || inheritedRes;
+    if(/\/Type\s*\/Page\b/.test(dict) && !/\/Type\s*\/Pages\b/.test(dict)){
+      pages.push({dict:dict, resVal:resVal});
+      return;
+    }
+    const kidsM = /\/Kids\s*\[([^\]]*)\]/.exec(dict);
+    if(kidsM){
+      const re = /(\d+)\s+\d+\s+R/g; let mm;
+      while((mm = re.exec(kidsM[1]))) await walk(+mm[1], resVal);
+    }
+  }
+  const roots = [...objs.entries()].filter(([, o]) => /\/Type\s*\/Pages\b/.test(o.dict)).map(([n]) => n);
+  if(!roots.length){
+    for(const [n, o] of objs){
+      if(/\/Type\s*\/Page\b/.test(o.dict) && !/\/Type\s*\/Pages\b/.test(o.dict)) pages.push({dict:o.dict, resVal:pdfDictValue(o.dict, "/Resources")});
+    }
+  } else {
+    for(const r of roots) await walk(r, null);
+  }
+  async function pageXObjectRefs(resVal){
+    const map = new Map();
+    const resText = resolveDictText(resVal);
+    if(!resText) return map;
+    const xoText = resolveDictText(pdfDictValue(resText, "/XObject"));
+    if(!xoText) return map;
+    const re = /\/([A-Za-z0-9_+\-]+)\s+(\d+)\s+\d+\s+R/g;
+    let mm;
+    while((mm = re.exec(xoText))) map.set(mm[1], +mm[2]);
+    return map;
+  }
+  function formMatrixOf(dict){
+    const m = /\/Matrix\s*\[([^\]]*)\]/.exec(dict || "");
+    if(m){
+      const nums = m[1].trim().split(/\s+/).map(Number);
+      if(nums.length === 6 && nums.every(v => isFinite(v))) return nums;
+    }
+    return [1,0,0,1,0,0];
+  }
+  async function processContentItems(text, resVal, matrix, depth, seen){
+    if(!text || depth > 4) return [];
+    const decoders = await pageFontDecoders(resVal);
+    const xoRefs = await pageXObjectRefs(resVal);
+    const pending = [];
+    const ownItems = [];
+    try{
+      const got = pdfContentToItems(text, (name) => decoders.get(name) || null, (name, m) => {
+        const num = xoRefs.get(name);
+        if(!num || seen.has(num)) return;
+        const o = objs.get(num);
+        if(!o || !o.streamRange || !/\/Subtype\s*\/Form\b/.test(o.dict)) return;
+        const branchSeen = new Set(seen); branchSeen.add(num);
+        pending.push((async () => {
+          const formText = await streamText(num);
+          if(!formText) return [];
+          const fres = pdfDictValue(o.dict, "/Resources") || resVal;
+          const combined = pdfMatMultiply(m, formMatrixOf(o.dict));
+          return processContentItems(formText, fres, combined, depth + 1, branchSeen);
+        })());
+      }, matrix);
+      ownItems.push.apply(ownItems, got);
+    }catch(e){}
+    const nested = await Promise.all(pending);
+    nested.forEach(arr => { if(arr) ownItems.push.apply(ownItems, arr); });
+    return ownItems;
+  }
+  if(!pages.length) return null;
+  const allLines = [];
+  for(const pg of pages){
+    const items = [];
+    for(const ref of contentsRefsOf(pg.dict)){
+      const txt = await streamText(ref);
+      if(!txt) continue;
+      try{ items.push.apply(items, await processContentItems(txt, pg.resVal, [1,0,0,1,0,0], 0, new Set())); }catch(e){}
+    }
+    allLines.push.apply(allLines, groupPdfItems(items));
+  }
+  return allLines;
+}
 async function extractPdfTextLines(arrayBuffer){
   const bytes = new Uint8Array(arrayBuffer);
   const latin = bytesToLatin1(bytes);
+  try{
+    const byPage = await extractPdfTextLinesByPage(bytes, latin);
+    if(byPage && byPage.length) return byPage;
+  }catch(e){ /* fall back to the legacy stream scan below */ }
   const items = [];
   let idx = 0, tries = 0;
   while(true){
@@ -2268,7 +3004,7 @@ async function extractPdfTextLines(arrayBuffer){
     const raw = new Uint8Array(Math.max(0, end-start));
     for(let i=0;i<raw.length;i++) raw[i] = latin.charCodeAt(start+i) & 255;
     let text = null;
-    if(++tries <= 90){ const dec = await inflatePdfStream(raw); if(dec) text = bytesToLatin1(dec); }
+    if(++tries <= 400){ const dec = await inflatePdfStream(raw); if(dec) text = bytesToLatin1(dec); }
     if(!text) text = latin.slice(start, end);
     if(text.indexOf("BT") !== -1 && (text.indexOf("Tj") !== -1 || text.indexOf("TJ") !== -1)){
       try{ items.push.apply(items, pdfContentToItems(text)); }catch(err){}
@@ -2303,13 +3039,561 @@ function moneyMatches(line){
   }
   return out;
 }
+function detectPdfTemplate(lines){
+  const joined = (lines || []).join("\n");
+  if(/Payments and Other Credits/.test(joined) && /Purchases and Adjustments/.test(joined)) return "boa-card";
+  if(/Account Activity/.test(joined) && /ACH (?:Deposit|Withdrawal)/.test(joined) && /Transactions Debits Credits Balance/.test(joined)) return "barclays";
+  if(/Account Activity/.test(joined) && /Post Date Description Debits Credits Balance/.test(joined)) return "bask";
+  if(/PAYMENTS AND CREDITS/.test(joined) && /Post\s+Tran\s+Reference/.test(joined)) return "hunt-card";
+  if(/Payments, Credits and Adjustments|PAYMENTS AND CREDITS/.test(joined) && /trans\.?[\s\S]{0,40}date/i.test(joined)) return "capone-card";
+  if(/Merchant Name or Transaction Description/.test(joined) && /\$\s*Amount/.test(joined)) return "chase-card";
+  if(/Trans\.\s+Post/.test(joined) && /Description\s+Amount/.test(joined) && /citicards\.com/i.test(joined)) return "citi-card";
+  if(/Details of your transactions/.test(joined) && /TRANS DATE TRANSACTION DESCRIPTION\/LOCATION AMOUNT/.test(joined)) return "comenity-card";
+  if(/Date\s+Description\s+Deposit\s+Withdrawal\s+Balance/.test(joined) && /msgcu/i.test(joined)) return "msgcu-card";
+  if(/date\s+posted\s+description\s+amount/i.test(joined) && /\bPNC\b/.test(joined)) return "pnc-card";
+  if(/Transaction Detail/.test(joined) && /Reference Number\//.test(joined) && /Description\s+Amount/.test(joined)) return "sync-card";
+  if(/Reference Number Description Credits Charges/.test(joined)) return "wf-card";
+  if(/Deposit \/ Credit Activity/.test(joined) && /Other Withdrawal \/ Debit Activity/.test(joined)) return "huntington-checking";
+  const joinedNS = joined.replace(/\s+/g, "");
+  if(/TransactionActivity/.test(joinedNS) && /DateDescriptionChargesPayments/.test(joinedNS)) return "hunt-mortgage";
+  return null;
+}
 function parseStatementLines(lines, opts){
   opts = opts || {};
   const fy = opts.fallbackYear || new Date().getFullYear();
   const rows = [];
+  let anchorISO = null;
+  (lines || []).forEach(l => {
+    const s2 = String(l || "");
+    const re = /(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)|(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})|(\d{1,2})\/(\d{1,2})\/(\d{2})(?!\d)/g;
+    let mm;
+    while((mm = re.exec(s2))){
+      let y = mm[1] ? mm[1] : mm[6];
+      let mo = mm[1] ? mm[2] : mm[4];
+      let dy = mm[1] ? mm[3] : mm[5];
+      if(mm[9]){
+        mo = mm[7]; dy = mm[8]; y = String(2000 + (+mm[9]));
+        if(+mo < 1 || +mo > 12 || +dy < 1 || +dy > 31) continue;
+      }
+      const iso = y + "-" + String(+mo).padStart(2, "0") + "-" + String(+dy).padStart(2, "0");
+      if(!anchorISO || iso > anchorISO) anchorISO = iso;
+    }
+    const re2 = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2},\s*\d{4}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{4}\b/gi;
+    let mm2;
+    while((mm2 = re2.exec(s2))){
+      const iso2 = parseDateFlex(mm2[0], fy);
+      if(iso2 && (!anchorISO || iso2 > anchorISO)) anchorISO = iso2;
+    }
+  });
+  const anchorLimitISO = anchorISO ? toISODate(new Date(new Date(anchorISO + "T00:00:00").getTime() + 31 * 86400000)) : null;
+  let barcActive = false;
+  let barcRow = null;
+  let barcCont = 0;
+  const barcWordSet = (txt) => new Set(String(txt || "").toUpperCase().match(/[A-Z0-9]+/g) || []);
+  function barcGibberish(txt){
+    if(/[*\u00ae]/.test(txt)) return true;
+    const toks = String(txt).match(/[A-Za-z0-9]+/g) || [];
+    return toks.some(tok => {
+      if(tok.length < 5) return false;
+      let runs = 0, prev = "";
+      for(const ch of tok){
+        const cls = (ch >= "A" && ch <= "Z") ? "U" : (ch >= "a" && ch <= "z") ? "l" : "d";
+        if(cls !== prev){ runs++; prev = cls; }
+      }
+      return runs >= 3;
+    });
+  }
+  function barcAppend(text){
+    const t = String(text || "").replace(/^[\s,;]+/, "").trim();
+    if(!t || !barcRow) return;
+    const tw = barcWordSet(t);
+    if(tw.size && [...tw].every(w => barcWordSet(barcRow.description).has(w))) return;
+    barcRow.description = (barcRow.description + " " + t).replace(/\s+/g, " ").trim().slice(0, 90);
+    barcRow.category = guessCategory(barcRow.description, barcRow.type);
+  }
+  function barcHandle(clean){
+    if(/^Account Activity\b/.test(clean)){ barcActive = true; barcRow = null; barcCont = 0; return; }
+    if(!barcActive) return;
+    if(/^(Interest Earned\b|Fee Summary\b|Account Summary\b)/.test(clean)){ barcActive = false; barcRow = null; return; }
+    const m = /^(\d{1,2}\/\d{1,2}\/\d{4})\s+(.+?)\s+\$?([\d,]+\.\d{2})\s+\$?([\d,]+\.\d{2})$/.exec(clean);
+    if(m){
+      const iso = parseDateFlex(m[1], fy);
+      const amt = cleanMoneyToNumber(m[3]);
+      if(iso && amt !== null && amt !== 0){
+        const descriptor = m[2].trim();
+        let type = /withdrawal/i.test(descriptor) ? "expense" : "income";
+        if(opts.reverse) type = type === "income" ? "expense" : "income";
+        const row = {date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true};
+        rows.push(row);
+        barcRow = row; barcCont = 0;
+      }
+      return;
+    }
+    if(findDateInLine(clean, fy) || barcGibberish(clean) || !/^[\s,;]*[A-Za-z0-9]/.test(clean) ||
+       /^(Page \d+ of \d+|Account Statement For:|Statement Period|Date Transactions Debits Credits Balance|(Online Savings|Online Checking|Money Market|Checking|Savings)( \(continued\))?$)/.test(clean)){
+      barcRow = null;
+      return;
+    }
+    if(barcRow && barcCont < 3){
+      barcCont++;
+      barcAppend(clean);
+    }
+  }
+  let baskActive = false;
+  let baskRow = null;
+  let baskCont = 0;
+  let baskPrevBalance = null;
+  function baskAppend(text){
+    const t = String(text || "").replace(/^[\s,;]+/, "").trim();
+    if(!t || !baskRow) return;
+    const tw = barcWordSet(t);
+    if(tw.size && [...tw].every(w => barcWordSet(baskRow.description).has(w))) return;
+    baskRow.description = (baskRow.description + " " + t).replace(/\s+/g, " ").trim().slice(0, 90);
+    baskRow.category = guessCategory(baskRow.description, baskRow.type);
+  }
+  function baskHandle(clean){
+    if(/^Account Activity\b/.test(clean)){ baskActive = true; baskRow = null; baskCont = 0; baskPrevBalance = null; return; }
+    if(!baskActive) return;
+    if(/^(Daily Balances\b|Statement Ending\b|Interest Summary\b|Account Summary\b)/.test(clean)){ baskActive = false; baskRow = null; return; }
+    if(/^Post Date Description Debits Credits Balance$/.test(clean)){ baskRow = null; return; }
+    const bm = /^(\d{1,2}\/\d{1,2}\/\d{4})\s+Beginning Balance\s+\$?([\d,]+\.\d{2})/.exec(clean);
+    if(bm){ const v = cleanMoneyToNumber(bm[2]); if(v !== null) baskPrevBalance = v; baskRow = null; return; }
+    if(/^\d{1,2}\/\d{1,2}\/\d{4}\s+Ending Balance\b/.test(clean)){ baskRow = null; return; }
+    const m = /^(\d{1,2}\/\d{1,2}\/\d{4})\s+(.+?)\s+\$?([\d,]+\.\d{2})(?:\s+\$?([\d,]+\.\d{2}))?$/.exec(clean);
+    if(m){
+      const iso = parseDateFlex(m[1], fy);
+      const amt = cleanMoneyToNumber(m[3]);
+      const balAfter = m[4] ? cleanMoneyToNumber(m[4]) : null;
+      if(iso && amt !== null && amt !== 0){
+        const descriptor = m[2].trim();
+        let type;
+        if(balAfter !== null && baskPrevBalance !== null && balAfter !== baskPrevBalance) type = balAfter < baskPrevBalance ? "expense" : "income";
+        else if(/interest/i.test(descriptor)) type = "income";
+        else if(/(deposit|credit|payment received)/i.test(descriptor)) type = "income";
+        else type = "expense";
+        if(/interest/i.test(descriptor)) type = "income";
+        if(opts.reverse) type = type === "income" ? "expense" : "income";
+        const row = {date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true};
+        rows.push(row);
+        baskRow = row; baskCont = 0;
+      }
+      if(balAfter !== null) baskPrevBalance = balAfter;
+      return;
+    }
+    if(findDateInLine(clean, fy) || barcGibberish(clean) || !/^[\s,;]*[A-Za-z0-9]/.test(clean) ||
+       /^(Page \d+ of \d+|Statement Ending\b|Post Date Description)/.test(clean)){
+      baskRow = null;
+      return;
+    }
+    if(baskRow && baskCont < 3){
+      baskCont++;
+      baskAppend(clean);
+    }
+  }
+  let capSection = null;
+  let capRow = null;
+  let capCont = 0;
+  function capAppend(text){
+    const t = String(text || "").replace(/^[\s,;]+/, "").trim();
+    if(!t || !capRow) return;
+    const tw = barcWordSet(t);
+    if(tw.size && [...tw].every(w => barcWordSet(capRow.description).has(w))) return;
+    capRow.description = (capRow.description + " " + t).replace(/\s+/g, " ").trim().slice(0, 90);
+    capRow.category = guessCategory(capRow.description, capRow.type);
+  }
+  function capAdjustYear(iso, raw){
+    if(/(?:\d{4}|\d{1,2}\/\d{1,2}\/\d{2})\s*$/.test(String(raw || ""))) return iso;
+    if(anchorISO){
+      let cand = anchorISO.slice(0, 4) + iso.slice(4);
+      if(cand > anchorLimitISO) cand = (+anchorISO.slice(0, 4) - 1) + iso.slice(4);
+      return cand;
+    }
+    if(opts.viewMonth){
+      const vmMo = +String(opts.viewMonth).slice(5, 7);
+      if(+iso.slice(5, 7) > vmMo) return (+iso.slice(0, 4) - 1) + iso.slice(4);
+    }
+    return iso;
+  }
+  function capHandle(clean){
+    const h = clean.replace(/^[^A-Za-z]+/, "");
+    if(/^payments\b[^0-9]{0,30}credits/i.test(h)){ capSection = "credit"; capRow = null; capCont = 0; return; }
+    if(/^(trans\.?|post date|date)\b/i.test(h) && /amount/i.test(h)){ capRow = null; return; }
+    if(/^(transactions|new purchases|purchases|fees|interest charged)\b/i.test(h)){ capSection = "debit"; capRow = null; capCont = 0; return; }
+    if(!capSection) return;
+    const dateTok = "(?:[A-Za-z]{3,9}\\.?\\s+\\d{1,2}(?:,?\\s*\\d{4})?|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?)";
+    const m2 = new RegExp("^(" + dateTok + ")\\s+(" + dateTok + ")\\s+(.+?)\\s+(-?)\\$?([\\d,]+\\.\\d{2})(?:\\s+.*)?$").exec(clean);
+    const m1 = m2 ? null : new RegExp("^(" + dateTok + ")\\s+(.+?)\\s+(-?)\\$?([\\d,]+\\.\\d{2})(?:\\s+.*)?$").exec(clean);
+    const m = m2 || m1;
+    if(m){
+      const rawDate = m2 ? m2[2] : m1[1];
+      const descriptor = (m2 ? m2[3] : m1[2]).trim().replace(/[\s\-]+$/, "");
+      const sign = m2 ? m2[4] : m1[3];
+      const amt = cleanMoneyToNumber(m2 ? m2[5] : m1[4]);
+      let iso = parseDateFlex(rawDate, fy);
+      if(iso) iso = capAdjustYear(iso, rawDate);
+      if(iso && amt !== null && amt !== 0){
+        let type;
+        if(capSection === "credit") type = "income";
+        else if(capSection === "debit") type = "expense";
+        else if(sign === "-") type = "income";
+        else if(/(payment|autopay|credit)/i.test(descriptor)) type = "income";
+        else type = "expense";
+        if(opts.reverse) type = type === "income" ? "expense" : "income";
+        const row = {date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true};
+        rows.push(row);
+        capRow = row; capCont = 0;
+      }
+      return;
+    }
+    if(/total/i.test(clean)) capRow = null;
+  }
+  function chaseHandle(clean){
+    const m = /^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s+(.+?)\s+(-?)(\d[\d,]*\.\d{2})$/.exec(clean);
+    if(!m) return;
+    const rawDate = m[1];
+    let iso = parseDateFlex(rawDate, fy);
+    if(iso) iso = capAdjustYear(iso, rawDate);
+    const amt = cleanMoneyToNumber(m[4]);
+    if(!iso || amt === null || amt === 0) return;
+    const descriptor = m[2].trim().replace(/[\s-]+$/, "");
+    if(descriptor.length < 2) return;
+    let type = m[3] === "-" ? "income" : "expense";
+    if(opts.reverse) type = type === "income" ? "expense" : "income";
+    rows.push({date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true});
+  }
+  let citiSection = null;
+  function citiHandle(clean){
+    const h = clean.replace(/^[^A-Za-z]+/, "");
+    if(/^payments\b[^0-9]{0,30}credits/i.test(h)){ citiSection = "credit"; return; }
+    if(/^payments?(?:\s+and\s+credits?)?\s*:?$/i.test(h) || /^credits?\s*:?$/i.test(h)){ citiSection = "credit"; return; }
+    if(/^(?:standard\s+)?purchases\s*:?$/i.test(h) || /^(?:cash\s+advances?|balance\s+transfers?|fees\s+charged|interest\s+charged)\s*:?$/i.test(h)){ citiSection = "debit"; return; }
+    if(!citiSection) return;
+    const dateTokC = "(?:\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?|[A-Za-z]{3,9}\\.?\\s+\\d{1,2}(?:,?\\s*\\d{4})?)";
+    const m2 = new RegExp("^(" + dateTokC + ")\\s+(" + dateTokC + ")\\s+(.+?)\\s+(-?)\\$?([\\d,]+\\.\\d{2})(?:\\s+.*)?$").exec(clean);
+    const m1 = m2 ? null : new RegExp("^(" + dateTokC + ")\\s+(.+?)\\s+(-?)\\$?([\\d,]+\\.\\d{2})(?:\\s+.*)?$").exec(clean);
+    const m = m2 || m1;
+    if(!m) return;
+    const rawDate = m2 ? m2[2] : m1[1];
+    const descriptor = (m2 ? m2[3] : m1[2]).trim().replace(/[\s-]+$/, "");
+    const sign = m2 ? m2[4] : m1[3];
+    const amt = cleanMoneyToNumber(m2 ? m2[5] : m1[4]);
+    let iso = parseDateFlex(rawDate, fy);
+    if(iso) iso = capAdjustYear(iso, rawDate);
+    if(!iso || amt === null || amt === 0) return;
+    let type;
+    if(citiSection === "credit") type = "income";
+    else if(citiSection === "debit") type = "expense";
+    else if(sign === "-") type = "income";
+    else if(/(payment|autopay|credit)/i.test(descriptor)) type = "income";
+    else type = "expense";
+    if(opts.reverse) type = type === "income" ? "expense" : "income";
+    rows.push({date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true});
+  }
+  let comenActive = false;
+  function comenHandle(clean){
+    if(/^Details of your transactions\b/i.test(clean)){ comenActive = true; return; }
+    if(!comenActive) return;
+    if(/^(NOTICE:|Please tear|\d{4} totals year to date|PAGE \d+ OF \d+)/i.test(clean)){ comenActive = false; return; }
+    if(/^TRANS DATE\b/i.test(clean)) return;
+    const m = /^(\d{1,2}\/\d{1,2}\/\d{4})\s+(.+?)\s+(-?)\$?([\d,]+\.\d{2})$/.exec(clean);
+    if(!m) return;
+    const iso = parseDateFlex(m[1], fy);
+    const amt = cleanMoneyToNumber(m[4]);
+    if(!iso || amt === null || amt === 0) return;
+    const descriptor = m[2].trim().replace(/[\s-]+$/, "");
+    if(descriptor.length < 2) return;
+    let type = m[3] === "-" ? "income" : "expense";
+    if(opts.reverse) type = type === "income" ? "expense" : "income";
+    rows.push({date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true});
+  }
+  let msgcuActive = false;
+  function msgcuHandle(clean){
+    if(/^Date\s+Description\s+Deposit\s+Withdrawal\s+Balance$/i.test(clean)){ msgcuActive = true; return; }
+    if(!msgcuActive) return;
+    if(/^(Fees Paid\b|ID \d+ -|YEAR-TO-DATE\b)/i.test(clean)){ msgcuActive = false; return; }
+    const m = /^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s+(.+?)\s+(-)?\s*\$?([\d,]+\.\d{2})(?:\s+\$?[\d,]+\.\d{2})?$/.exec(clean);
+    if(!m) return;
+    const rawDate = m[1];
+    let iso = parseDateFlex(rawDate, fy);
+    if(iso) iso = capAdjustYear(iso, rawDate);
+    const amt = cleanMoneyToNumber(m[4]);
+    if(!iso || amt === null || amt === 0) return;
+    const descriptor = m[2].trim().replace(/[\s,\-]+$/, "");
+    if(descriptor.length < 2) return;
+    let type;
+    if(/^deposit\b/i.test(descriptor)) type = "income";
+    else if(/^withdrawal\b/i.test(descriptor)) type = "expense";
+    else type = m[3] === "-" ? "expense" : "income";
+    if(opts.reverse) type = type === "income" ? "expense" : "income";
+    rows.push({date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true});
+  }
+  let pncActive = false;
+  function pncHandle(clean){
+    if(/^Transactions\s*$/i.test(clean)){ pncActive = true; return; }
+    if(!pncActive) return;
+    if(/^Interest charged\b/i.test(clean)){ pncActive = false; return; }
+    let s = clean.replace(/(\d)\s*\/\s*(\d)/g, "$1/$2");
+    s = s.replace(/\$\s+/g, "$").replace(/(\d[\d,]*)\s+\.\s+(\d{2})(?!\d)/g, "$1.$2").replace(/(\d[\d,]*)\.(\d{2})\s+-$/g, "$1.$2-");
+    const dateTok = "\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?";
+    const m2 = new RegExp("^(" + dateTok + ")\\s+(" + dateTok + ")\\s+(.+?)\\s+(-?)\\$?([\\d,]+\\.\\d{2})(\\s*-)?$").exec(s);
+    const m1 = m2 ? null : new RegExp("^(" + dateTok + ")\\s+(.+?)\\s+(-?)\\$?([\\d,]+\\.\\d{2})(\\s*-)?$").exec(s);
+    const m = m2 || m1;
+    if(!m) return;
+    const rawDate = m2 ? m2[2] : m1[1];
+    const descriptor = (m2 ? m2[3] : m1[2]).trim().replace(/\s+\.\s+/g, ".").replace(/\s+\./g, ".").replace(/[\s.\-]+$/, "").trim();
+    if(descriptor.length < 2) return;
+    const neg = (m2 ? m2[4] : m1[3]) === "-" || (m2 ? m2[6] : m1[5]) !== undefined;
+    const amt = cleanMoneyToNumber(m2 ? m2[5] : m1[4]);
+    let iso = parseDateFlex(rawDate, fy);
+    if(iso) iso = capAdjustYear(iso, rawDate);
+    if(!iso || amt === null || amt === 0) return;
+    let type = neg ? "income" : "expense";
+    if(opts.reverse) type = type === "income" ? "expense" : "income";
+    rows.push({date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true});
+  }
+  let syncActive = false;
+  let syncSection = null;
+  function syncHandle(clean){
+    if(/^Transaction Detail\b/i.test(clean)){ syncActive = true; return; }
+    if(!syncActive) return;
+    if(/^(Total Fees Charged This Period|Total Interest Charged This Period|2026 Year|Interest Charge Calculation|PAGE \d+ of)/i.test(clean)){ syncActive = false; return; }
+    let s = clean;
+    const pm = /^(Payments|Other Credits|Purchases|Fees|Interest Charged)\b\s*/i.exec(s);
+    if(pm){
+      syncSection = /payment|credit/i.test(pm[1]) ? "credit" : "debit";
+      s = s.slice(pm[0].length);
+    }
+    if(/^Date\b/i.test(s) && /Description/.test(s)) return;
+    if(/^Invoice Number$/i.test(s)) return;
+    const m = /^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s+(.+?)\s+(-?)\s*\$?([\d,]+\.\d{2})(?:\s+(-?)\s*\$?[\d,]+\.\d{2})?$/.exec(s);
+    if(!m) return;
+    const rawDate = m[1];
+    let iso = parseDateFlex(rawDate, fy);
+    if(iso) iso = capAdjustYear(iso, rawDate);
+    const amt = cleanMoneyToNumber(m[4]);
+    if(!iso || amt === null || amt === 0) return;
+    const descriptor = m[2].trim().replace(/[\s,\-]+$/, "");
+    if(descriptor.length < 2) return;
+    let type;
+    if(syncSection === "credit") type = "income";
+    else if(syncSection === "debit") type = "expense";
+    else if(/\b(autopay|automatic payment|payment received)\b/i.test(descriptor)) type = "income";
+    else type = "expense";
+    if(opts.reverse) type = type === "income" ? "expense" : "income";
+    rows.push({date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true});
+  }
+  let wfActive = false;
+  let wfSection = null;
+  function wfHandle(clean){
+    if(/^Transactions\b/i.test(clean)){ wfActive = true; return; }
+    if(!wfActive) return;
+    if(/^(NOTICE:|Interest Charge Calculation\b)/i.test(clean)){ wfActive = false; return; }
+    const h = clean.replace(/^[^A-Za-z]+/, "");
+    const secM = /^(Payments|Other Credits|Purchases|Balance Transfers|Cash Advances|Fees Charged|Interest Charged)\s*$/i.exec(h);
+    if(secM){ wfSection = /payment|credit/i.test(secM[1]) ? "credit" : "debit"; return; }
+    if(/^(Card\b.*Reference Number|Ending\b|in$)/i.test(clean)) return;
+    const dateTok = "\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?";
+    const m2 = new RegExp("^(" + dateTok + ")\\s+(" + dateTok + ")\\s+\\S+\\s+(.+?)\\s+\\$?([\\d,]+\\.\\d{2})$").exec(clean);
+    let descriptor, rawDate, amtTok;
+    if(m2){ rawDate = m2[2]; descriptor = m2[3]; amtTok = m2[4]; }
+    else {
+      const m1 = new RegExp("^(" + dateTok + ")\\s+(.+?)\\s+\\$?([\\d,]+\\.\\d{2})$").exec(clean);
+      if(!m1) return;
+      rawDate = m1[1];
+      descriptor = m1[2].replace(/^[A-Za-z0-9]{10,}\\s+/, "");
+      amtTok = m1[3];
+    }
+    let iso = parseDateFlex(rawDate, fy);
+    if(iso) iso = capAdjustYear(iso, rawDate);
+    const amt = cleanMoneyToNumber(amtTok);
+    if(!iso || amt === null || amt === 0) return;
+    descriptor = descriptor.trim().replace(/[\s,\-]+$/, "");
+    if(descriptor.length < 2) return;
+    let type;
+    if(wfSection === "credit") type = "income";
+    else if(wfSection === "debit") type = "expense";
+    else if(/\b(autopay|automatic payment|payment received)\b/i.test(descriptor)) type = "income";
+    else type = "expense";
+    if(opts.reverse) type = type === "income" ? "expense" : "income";
+    rows.push({date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true});
+  }
+  let hcActive = false;
+  let hcSection = null;
+  function huntCardHandle(clean){
+    if(/^PAYMENTS AND CREDITS\b/i.test(clean)){ hcActive = true; hcSection = "credit"; return; }
+    if(!hcActive) return;
+    if(/TOTALS YEAR-TO-DATE|INTEREST CHARGE CALCULATION/i.test(clean)){ hcActive = false; hcSection = null; return; }
+    const h = clean.replace(/^[^A-Za-z]+/, "");
+    if(/^(Purchases|Cash Advances|Balance Transfers|Fees Charged|Interest Charged|Finance Charges)\b/i.test(h)){ hcSection = "debit"; return; }
+    const dateTok = "\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?";
+    const m2 = new RegExp("^(" + dateTok + ")\\s+(" + dateTok + ")\\s+(.+?)\\s+\\$?([\\d,]+\\.\\d{2})$").exec(clean);
+    const m1 = m2 ? null : new RegExp("^(" + dateTok + ")\\s+(.+?)\\s+\\$?([\\d,]+\\.\\d{2})$").exec(clean);
+    if(!m2 && !m1) return;
+    const rawDate = m2 ? m2[1] : m1[1];
+    let descriptor = (m2 ? m2[3] : m1[2]).trim();
+    const amtTok = m2 ? m2[4] : m1[3];
+    descriptor = descriptor.replace(/\s+[A-Za-z0-9]{6,}$/, (tok) => {
+      const t = tok.trim();
+      return (/[A-Za-z]/.test(t) && /\d/.test(t)) ? "" : tok;
+    }).replace(/[\s,\-]+$/, "").trim();
+    let iso = parseDateFlex(rawDate, fy);
+    if(iso) iso = capAdjustYear(iso, rawDate);
+    const amt = cleanMoneyToNumber(amtTok);
+    if(!iso || amt === null || amt === 0) return;
+    if(descriptor.length < 2) return;
+    let type;
+    if(hcSection === "credit") type = "income";
+    else if(hcSection === "debit") type = "expense";
+    else if(/\b(autopay|automatic payment|payment received)\b/i.test(descriptor)) type = "income";
+    else type = "expense";
+    if(opts.reverse) type = type === "income" ? "expense" : "income";
+    rows.push({date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true});
+  }
+  let hmActive = false;
+  function huntMortDespace(line){
+    const toks = String(line || "").split(" ");
+    if(toks.length < 4) return line;
+    let single = 0;
+    for(const t of toks) if(t.length <= 1) single++;
+    return single / toks.length > 0.6 ? toks.join("") : line;
+  }
+  function huntMortHandle(clean){
+    const ds = huntMortDespace(clean);
+    if(/TransactionActivity/.test(ds) || /Transaction Activity/.test(clean)){ hmActive = true; return; }
+    if(!hmActive) return;
+    if(/PLEASERETURNLOWERPORTION/i.test(ds) || /PLEASE RETURN LOWER PORTION/i.test(clean) || /^Important Information\b/i.test(clean)){ hmActive = false; return; }
+    const compact = ds.replace(/\s+/g, "");
+    const m = /^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)([A-Za-z][\s\S]*?)\$?([\d,]+\.\d{2})$/.exec(compact);
+    if(!m) return;
+    const rawDate = m[1];
+    let descriptor = m[2]
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/([A-Za-z])-([A-Z])/g, "$1 - $2").replace(/-([A-Z])/g, "- $1")
+      .trim();
+    const amtTok = m[3];
+    let iso = parseDateFlex(rawDate, fy);
+    if(iso) iso = capAdjustYear(iso, rawDate);
+    const amt = cleanMoneyToNumber(amtTok);
+    if(!iso || amt === null || amt === 0) return;
+    if(descriptor.length < 2) return;
+    let type;
+    if(/\b(disbursement|late fee|late charge|charge|taxes|insurance payment)\b/i.test(descriptor) && !/\bpayment received\b/i.test(descriptor)) type = "expense";
+    else if(/\b(payment|principal curtailment)\b/i.test(descriptor)) type = "income";
+    else type = "expense";
+    if(opts.reverse) type = type === "income" ? "expense" : "income";
+    rows.push({date:iso, description:descriptor.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(descriptor, type), included:true});
+  }
+  let huntSection = null;
+  let huntPending = null;
+  let huntRow = null;
+  let huntCont = 0;
+  function huntEmit(dateRaw, descriptor, amtTok){
+    const amt = cleanMoneyToNumber(amtTok);
+    let iso = parseDateFlex(dateRaw, fy);
+    if(iso) iso = capAdjustYear(iso, dateRaw);
+    if(!iso || amt === null || amt === 0) return null;
+    const desc2 = descriptor.replace(/\s+/g, " ").trim().replace(/^[,;]\s*/, "").replace(/\s+\d{6}$/, "").replace(/[\s,\-]+$/, "").trim();
+    if(desc2.length < 2) return null;
+    let type = huntSection === "credit" ? "income" : "expense";
+    if(opts.reverse) type = type === "income" ? "expense" : "income";
+    const row = {date:iso, description:desc2.slice(0, 90), amount:Math.round(Math.abs(amt)*100)/100, type:type, category:guessCategory(desc2, type), included:true};
+    rows.push(row);
+    return row;
+  }
+  function huntHandle(clean){
+    if(/Deposit \/ Credit Activity/.test(clean)){ huntSection = "credit"; huntPending = null; huntRow = null; huntCont = 0; return; }
+    if(/Other Withdrawal \/ Debit Activity/.test(clean)){ huntSection = "debit"; huntPending = null; huntRow = null; huntCont = 0; return; }
+    if(/^Asterisk-Free Checking Balance Activity/i.test(clean) || /^In the Event of Errors/i.test(clean)){ huntSection = null; huntPending = null; huntRow = null; return; }
+    if(!huntSection) return;
+    if(/^Date\b/i.test(clean) && /Description/.test(clean)){ huntPending = null; return; }
+    const dateTok = "\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?";
+    if(huntPending && !/^\d{1,2}\//.test(clean)){
+      const cm = new RegExp("^(.+?)\\s+\\$?([\\d,]+\\.\\d{2})$").exec(clean);
+      if(cm){
+        huntRow = huntEmit(huntPending.dateRaw, huntPending.desc + " " + cm[1], cm[2]);
+        huntPending = null; huntCont = 0;
+        return;
+      }
+      huntPending = null;
+    }
+    const m = new RegExp("^(" + dateTok + ")\\s+(.+?)\\s+\\$?([\\d,]+\\.\\d{2})$").exec(clean);
+    if(m){
+      huntRow = huntEmit(m[1], m[2], m[3]);
+      huntCont = 0;
+      return;
+    }
+    const pm = new RegExp("^(" + dateTok + ")\\s+(.+)$").exec(clean);
+    if(pm){ huntPending = {dateRaw: pm[1], desc: pm[2].trim()}; huntRow = null; return; }
+    if(huntRow && huntCont < 2 && clean.length <= 60 && !findDateInLine(clean, fy) && !/^(Online Statement Period|PAGE \d+)/i.test(clean) && !/^(pending|.*Huntington Bancshares|Transfer Funds|Deposit Funds|Member FDIC|In the Event of Errors)/i.test(clean)){
+      huntCont++;
+      const t = clean.replace(/^[\s,;]+/, "").trim();
+      const tw = barcWordSet(t);
+      if(tw.size && ![...tw].every(w => barcWordSet(huntRow.description).has(w))){
+        huntRow.description = (huntRow.description + " " + t).replace(/\s+/g, " ").trim().slice(0, 90);
+        huntRow.category = guessCategory(huntRow.description, huntRow.type);
+      }
+    }
+  }
+  let section = null;
   (lines || []).forEach(line => {
     const clean = String(line || "").replace(/\s+/g," ").trim();
     if(!clean) return;
+    if(opts.template === "boa-card"){
+      if(clean === "Payments and Other Credits"){ section = "credit"; return; }
+      if(clean === "Purchases and Adjustments"){ section = "debit"; return; }
+    }
+    if(opts.template === "barclays"){
+      barcHandle(clean);
+      return;
+    }
+    if(opts.template === "bask"){
+      baskHandle(clean);
+      return;
+    }
+    if(opts.template === "capone-card"){
+      capHandle(clean);
+      return;
+    }
+    if(opts.template === "chase-card"){
+      chaseHandle(clean);
+      return;
+    }
+    if(opts.template === "citi-card"){
+      citiHandle(clean);
+      return;
+    }
+    if(opts.template === "comenity-card"){
+      comenHandle(clean);
+      return;
+    }
+    if(opts.template === "msgcu-card"){
+      msgcuHandle(clean);
+      return;
+    }
+    if(opts.template === "pnc-card"){
+      pncHandle(clean);
+      return;
+    }
+    if(opts.template === "sync-card"){
+      syncHandle(clean);
+      return;
+    }
+    if(opts.template === "wf-card"){
+      wfHandle(clean);
+      return;
+    }
+    if(opts.template === "huntington-checking"){
+      huntHandle(clean);
+      return;
+    }
+    if(opts.template === "hunt-card"){
+      huntCardHandle(clean);
+      return;
+    }
+    if(opts.template === "hunt-mortgage"){
+      huntMortHandle(clean);
+      return;
+    }
     if(/^(page\s*\d+|statement period|account number|www\.|customer service|continue on next)/i.test(clean)) return;
     const d = findDateInLine(clean, fy);
     if(!d) return;
@@ -2319,13 +3603,40 @@ function parseStatementLines(lines, opts){
     let desc = clean.slice(0, d.index) + " " + clean.slice(d.index + d.raw.length);
     desc = desc.replace(/(\([\d,]+\.\d{2}\)|[-+]?\$?\d[\d,]*\.\d{2})/g, " ");
     desc = desc.replace(/^[\s:\-\u2013]+/, "").replace(/\s+/g," ").trim();
+    if(opts.template === "boa-card"){
+      desc = desc.replace(/^\d{1,2}[\/\-]\d{1,2}([\/\-]\d{2,4})?\s+/, "");
+      desc = desc.replace(/[\s\-\+]+$/, "").trim();
+      for(let k = 0; k < 2; k++){
+        const stripped = desc.replace(/\s\d{4}\s*$/, "");
+        if(stripped === desc) break;
+        desc = stripped.trim();
+      }
+      desc = desc.replace(/[\s\-\+]+$/, "").trim();
+    }
     if(desc.length < 2) return;
     if(/^(total|subtotal|amount due|previous balance|new balance|ending balance|beginning balance)\b/i.test(desc)) return;
     let type = opts.defaultType === "income" ? "income" : "expense";
     if(opts.defaultType === "auto") type = chosen.negative ? "expense" : (chosen.explicitPositive ? "income" : "expense");
     if(opts.defaultType === "expense" && /\b(payroll|direct deposit|salary|dividend|interest earned)\b/i.test(desc)) type = "income";
+    let amount = Math.round(chosen.value*100)/100;
+    if(opts.template === "boa-card"){
+      if(section === "credit") type = "income";
+      else if(section === "debit") type = "expense";
+      amount = Math.abs(amount);
+    }
     if(opts.reverse) type = type === "income" ? "expense" : "income";
-    rows.push({date:d.iso, description:desc.slice(0,90), amount:Math.round(chosen.value*100)/100, type:type, category:guessCategory(desc, type), included:true});
+    let iso = d.iso;
+    if(!/\d{4}/.test(d.raw)){
+      if(anchorISO){
+        let cand = anchorISO.slice(0, 4) + iso.slice(4);
+        if(cand > anchorLimitISO) cand = (+anchorISO.slice(0, 4) - 1) + iso.slice(4);
+        iso = cand;
+      } else if(opts.viewMonth){
+        const vmMo = +String(opts.viewMonth).slice(5, 7);
+        if(+iso.slice(5, 7) > vmMo) iso = (+iso.slice(0, 4) - 1) + iso.slice(4);
+      }
+    }
+    rows.push({date:iso, description:desc.slice(0,90), amount:amount, type:type, category:guessCategory(desc, type), included:true});
   });
   return rows;
 }
@@ -2391,7 +3702,7 @@ function regeneratePdfRows(){
   if(!pitem || !pitem.lines) return;
   pitem.rows = parseStatementLines(pitem.lines, {
     amountColumn: pitem.amountColumn, defaultType: pitem.defaultType,
-    reverse: pitem.reverse, fallbackYear: ymParts(state.settings.viewMonth).y
+    reverse: pitem.reverse, template: pitem.template, fallbackYear: ymParts(state.settings.viewMonth).y, viewMonth: state.settings.viewMonth
   });
 }
 function handleImportInput(e){
@@ -2492,7 +3803,8 @@ async function startImportFile(file, source){
       if(file.size > 25 * 1024 * 1024){ toast("That PDF is larger than 25 MB. Try a smaller statement (e.g. one month)."); return; }
       const buf = await file.arrayBuffer();
       const lines = await extractPdfTextLines(buf);
-      const rows = parseStatementLines(lines, {amountColumn:"first", defaultType:"expense", reverse:false, fallbackYear:ymParts(state.settings.viewMonth).y});
+      const template = detectPdfTemplate(lines);
+      const rows = parseStatementLines(lines, {amountColumn:"first", defaultType:"expense", reverse:false, fallbackYear:ymParts(state.settings.viewMonth).y, viewMonth:state.settings.viewMonth, template:template});
       if(!rows.length){
         openModal(`<button class="modal-x" data-action="close-modal">✕</button><h3>No transactions detected in that PDF</h3>
         <p class="msub">Ledgerly extracts text from PDFs built into the app, fully offline. This file may be a <b>scanned image</b> (no embedded text) or use an unusual layout. Tip: most banks also offer a <b>CSV / QFX download</b> — that imports perfectly via “Import CSV”. If it does contain text, try another statement month.</p>
@@ -2501,7 +3813,7 @@ async function startImportFile(file, source){
       }
       const bodyText = lines.join("\n");
       const detected = detectAccountLast4(bodyText, file.name, null);
-      prepareImport({source:source, filename:file.name, rows:rows, detected:detected, bodyText:bodyText, lines:lines});
+      prepareImport({source:source, filename:file.name, rows:rows, detected:detected, bodyText:bodyText, lines:lines, template:template});
     }
   }catch(err){
     console.error(err);
@@ -2517,6 +3829,7 @@ function prepareImport(ctx){
     detectedLast4: detectedLast4, detectedSource: (ctx.detected && ctx.detected.source) || "",
     matchedAccountName: matches.length ? matches[0].name : "", matchCount: matches.length,
     skipDuplicates:true, reverse:false, amountColumn:"first", defaultType:"expense",
+    template:ctx.template || null,
     awaitingAccount:false
   };
   if(detectedLast4 && !matches.length){
@@ -3262,7 +4575,8 @@ function accountLast4Digits(acc){
 function guessInstitution(text){
   const norm = " " + String(text || "").toUpperCase().replace(/[^A-Z0-9]+/g, " ") + " ";
   const rules = [
-    [" BANK OF AMERICA ", "Bank of America"], [" BOFA ", "Bank of America"],
+    [" HUNTINGTON NATIONAL ", "Huntington Bank"], [" HUNTINGTON ", "Huntington Bank"], [" BANK OF AMERICA ", "Bank of America"], [" BOFA ", "Bank of America"],
+    [" BASK BANK ", "Bask Bank"], [" BASK ", "Bask Bank"], [" TEXAS CAPITAL ", "Texas Capital Bank"],
     [" WELLS FARGO ", "Wells Fargo"], [" CAPITAL ONE ", "Capital One"],
     [" AMERICAN EXPRESS ", "American Express"], [" AMEX ", "American Express"],
     [" JPMORGAN ", "Chase"], [" CHASE ", "Chase"],
@@ -3273,7 +4587,7 @@ function guessInstitution(text){
     [" U S BANK ", "U.S. Bank"], [" US BANK ", "U.S. Bank"],
     [" PNC ", "PNC"], [" TRUIST ", "Truist"], [" FIFTH THIRD ", "Fifth Third"],
     [" KEYBANK ", "KeyBank"], [" NAVY FEDERAL ", "Navy Federal"], [" USAA ", "USAA"],
-    [" TD BANK ", "TD Bank"], [" BMO ", "BMO"]
+    [" TD BANK ", "TD Bank"], [" BMO ", "BMO"], [" MSGCU ", "MSGCU"], [" MICHIGAN SCHOOLS AND GOVERNMENT ", "MSGCU"], [" MICHIGAN SCHOOLS ", "MSGCU"], [" SYNCHRONY BANK ", "Synchrony Bank"], [" SYNCHRONY ", "Synchrony Bank"], [" SYNCBANK ", "Synchrony Bank"]
   ];
   for(const [phrase, name] of rules){ if(norm.includes(phrase)) return name; }
   return "";
@@ -3282,7 +4596,7 @@ function guessStatementAccount(text, last4){
   const norm = " " + String(text || "").toUpperCase().replace(/[^A-Z0-9]+/g, " ") + " ";
   const institution = guessInstitution(text);
   let type = "Checking";
-  if(/ CREDIT CARD ACCOUNT | CARD ACCOUNT | CREDIT CARD | CARDMEMBER | CARD MEMBER /.test(norm)) type = "Credit Card";
+  if(/ CREDIT CARD ACCOUNT | CARD ACCOUNT | CREDIT CARD | CARDMEMBER | CARD MEMBER | CARD ENDING /.test(norm)) type = "Credit Card";
   else if(/ SAVINGS ACCOUNT | MONEY MARKET | HIGH YIELD SAVINGS /.test(norm)) type = "Savings";
   else if(/ BROKERAGE | INVESTMENT ACCOUNT | 401 K | IRA ACCOUNT /.test(norm)) type = "Investment";
   else if(/ MORTGAGE | AUTO LOAN | PERSONAL LOAN | LOAN ACCOUNT | LOAN /.test(norm)) type = "Loan";
@@ -3308,7 +4622,21 @@ function detectAccountLast4(text, filename, grid){
       const mm = line.match(/(?:x{2,}|\*{2,}|•{2,}|·{2,})[^\d]{0,4}(\d{4})(?!\d)/i);
       if(mm) add(mm[1], 96);
       const seqs = line.match(/\d[\d\s\-]{7,}\d/g) || [];
-      seqs.forEach(sq => add(sq, 95));
+      seqs.forEach(sq => {
+        const digits = sq.replace(/\D/g, "");
+        const at = line.indexOf(sq);
+        const beforeCh = at > 0 ? line.charAt(at - 1) : "";
+        const afterCh = line.charAt(at + sq.length) || "";
+        if(/[A-Za-z]/.test(beforeCh) || /[A-Za-z]/.test(afterCh)) return;
+        if(digits.length === 10 && /^\d{3}[\s\-]\d{3}[\s\-]\d{4}$/.test(sq.trim())) return;
+        if(digits.length === 11 && /^1[\s\-]\d{3}[\s\-]\d{3}[\s\-]\d{4}$/.test(sq.trim())) return;
+        if(/^\d{5}(-\d{4})?$/.test(sq.trim())) return;
+        if(/^\d{8}$/.test(digits)){
+          const y = +digits.slice(0, 4), mo = +digits.slice(4, 6), dy = +digits.slice(6, 8);
+          if(y >= 1990 && y <= 2099 && mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31) return;
+        }
+        add(sq, 95);
+      });
     }
   }
   if(Array.isArray(grid) && grid.length){
@@ -3674,7 +5002,7 @@ document.addEventListener("click", e => {
   else if(action === "export-csv") exportCSV();
   else if(action === "reset-demo"){
     if(confirm("Restore the sample demo data? Your current data will be replaced (export a backup first if needed).")){
-      state = seedState(); saveState(); filters = {q:"",type:"all",category:"all",account:"all",month:"view"}; setView("dashboard"); toast("Demo data restored ✓");
+      state = seedState(); normalizeState(); saveState(); filters = {q:"",type:"all",category:"all",account:"all",month:"view"}; setView("dashboard"); toast("Demo data restored ✓");
     }
   }
   else if(action === "clear-all"){
@@ -3685,7 +5013,7 @@ document.addEventListener("click", e => {
         goals:[{id:uid(), name:"Emergency Fund", target:10000, current:0, deadline:"", color:"#0f766e", icon:"🛟"}],
         settings:{userName: state.settings.userName || "Alex Morgan", currency:"$", viewMonth:ymOf(new Date()), welcome:false, changelogSeenVersion: APP_VERSION, ai:{enabled:true, learning:true, autoThreshold:85, scanOnImport:true}}
       };
-      saveState(); setView("dashboard"); toast("Fresh start — add your first transaction!");
+      normalizeState(); saveState(); setView("dashboard"); toast("Fresh start — add your first transaction!");
     }
   }
 });
