@@ -210,7 +210,7 @@ tr.drillable:hover td{background:#f0fdf9}
   <aside class="sidebar">
     <div class="logo">
       <div class="logo-icon">💰</div>
-      <div><div class="logo-name">Ledgerly</div><div class="logo-sub">Personal Finance</div><div class="logo-ver" id="appVersion" title="Ledgerly version 1.9.1">v1.9.1</div></div>
+      <div><div class="logo-name">Ledgerly</div><div class="logo-sub">Personal Finance</div><div class="logo-ver" id="appVersion" title="Ledgerly version 2.0.0">v2.0.0</div></div>
     </div>
     <div class="networth">
       <div class="lbl">Net Worth</div>
@@ -225,6 +225,7 @@ tr.drillable:hover td{background:#f0fdf9}
       <button class="nav-btn" data-action="nav" data-target="bills"><span class="ic">🔔</span><span class="txt">Bills &amp; Recurring</span></button>
       <button class="nav-btn" data-action="nav" data-target="agents"><span class="ic">🤖</span><span class="txt">AI Categorizer</span></button>
       <button class="nav-btn" data-action="nav" data-target="budgets"><span class="ic">🎯</span><span class="txt">Budgets</span></button>
+      <button class="nav-btn" data-action="nav" data-target="budget-agent"><span class="ic">🧮</span><span class="txt">Budget Agent</span></button>
       <button class="nav-btn" data-action="nav" data-target="goals"><span class="ic">🏆</span><span class="txt">Savings Goals</span></button>
       <button class="nav-btn" data-action="nav" data-target="reports"><span class="ic">📈</span><span class="txt">Reports</span></button>
       <button class="nav-btn" data-action="nav" data-target="settings"><span class="ic">⚙️</span><span class="txt">Settings &amp; Backup</span></button>
@@ -423,8 +424,16 @@ function findParentCategory(parentName){
 const STORE_KEY = "ledgerly_finance_v1";
 
 /* ================= App version & "What's new" splash ================= */
-const APP_VERSION = "1.9.1";
+const APP_VERSION = "2.0.0";
 const APP_CHANGELOG = {
+  "2.0.0": [
+    "🧮 New in 2.0.0: the Budget Agent turns your transaction history into spending insights, month-over-month changes, a next-month forecast and suggested monthly budgets based on your real patterns — apply them in one click from the new Budget Agent page under Budgets in the sidebar.",
+    "🎯 Goal-aware budgets: suggestions factor in your savings goals, trimming discretionary categories (Dining, Shopping, Entertainment, Subscriptions, Travel) toward what your goals need each month — essentials like Housing and Groceries are never trimmed, and every suggestion shows its working (typical month, average and forecast).",
+    "🔁 Recurring spotlight: the Budget Agent finds repeating merchants hiding in your history — subscriptions and bills on a steady monthly or weekly cadence — and can track them as recurring bills in one click.",
+    "💬 Ask the Budget Agent: its chat panel answers from your own data — “How much did I spend on groceries last month?”, “Forecast next month”, “Can I afford a $500 vacation?” — and can even set a budget when you type “Set my Dining budget to 300”. Fully offline, on your device.",
+    "🤖 AI Categorizer upgrade: the Brand Agent now recognizes 200+ merchants (Meijer, Speedway, Amoco, Dunkin', Home Depot, Delta, AT&T and many more), categories sort alphabetically everywhere, and confirming one transaction instantly teaches its look-alikes.",
+    "🧾 Transactions page gains Export filtered — download exactly the rows your month, type, category, account and search filters show — CSV exports now show expenses as negative amounts, and imports no longer skip identical charges within the same statement (duplicates are only checked against entries already in Ledgerly).",
+  ],
   "1.9.1": [
     "🏷️ Category defaults refreshed: Side Hustle, Fees and Gifts join the list (Freelance and Education retire), most categories get fresh icons, and subcategories now have emojis of their own — Utilities: Electric ⚡, Auto: Fuel ⛽, Shopping: Home Improvement 🛠️ and more. This one-time update applies the new defaults to the built-in categories on every install; categories you created yourself are untouched.",
   ],
@@ -622,6 +631,7 @@ function seedState(){
     merchantMemory: demoMemory,
     suggestions: demoSuggestions,
     categorizationHistory: [],
+    budgetChat: [],
     settings: {userName:"Alex Morgan", currency:"$", viewMonth:ymOf(now), welcome:true, changelogSeenVersion: APP_VERSION}
   };
 }
@@ -909,7 +919,7 @@ function budgetRow(b, ym, accountId){
 }
 
 /* ================= Views ================= */
-const TITLES = {dashboard:"Dashboard", transactions:"Transactions", accounts:"Accounts", bills:"Bills & Recurring", agents:"AI Categorizer", budgets:"Budgets", goals:"Savings Goals", reports:"Reports", settings:"Settings & Backup"};
+const TITLES = {dashboard:"Dashboard", transactions:"Transactions", accounts:"Accounts", bills:"Bills & Recurring", agents:"AI Categorizer", budgets:"Budgets", "budget-agent":"Budget Agent", goals:"Savings Goals", reports:"Reports", settings:"Settings & Backup"};
 
 function dashboardHTML(){
   const ym = state.settings.viewMonth;
@@ -960,7 +970,7 @@ function dashboardHTML(){
     <div class="card stat drillable" data-action="drill-month" data-ym="${ym}" data-type="expense" title="View ${monthLabel(ym)} expenses"><div class="stat-top"><span class="lbl">Expenses · ${monthShort(ym)}</span><span class="stat-icon" style="background:#f43f5e1a">⬇️</span></div><div class="val neg">${money(tot.expense)}</div><div class="sub">${fa ? "Incl. " + money(transfersOut) + " transferred out" : "Spent this month"}</div></div>
     <div class="card stat drillable" data-action="drill-month" data-ym="${ym}" data-type="all" title="View all ${monthLabel(ym)} transactions"><div class="stat-top"><span class="lbl">Net · ${monthShort(ym)}</span><span class="stat-icon" style="background:#7c3aed1a">⚖️</span></div><div class="val" style="color:${tot.net>=0?"var(--accent)":"var(--danger)"}">${signedMoney(tot.net)}</div><div class="sub">${rateTxt}</div></div>
   </div>
-  ${aiReviewDashboardHTML()}${remindersDashboardHTML()}
+  ${aiReviewDashboardHTML()}${budgetAgentDashboardHTML()}${remindersDashboardHTML()}
   <div class="grid-2">
     <div class="card"><h3>Cash Flow — Last 6 Months <span class="muted" style="font-size:11px;font-weight:500">(click a bar to drill in)</span></h3>${cashflowChartMonths(trailingMonths(ym, 6), dashScope, "all", "all")}</div>
     <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin-bottom:0">Accounts <span class="muted" style="font-size:11px;font-weight:500">(click one to focus)</span></h3><select class="inp" id="dashAccountTypeFilter" title="Filter the dashboard by account type" style="width:auto;padding:7px 10px">${["all", ...ACCOUNT_TYPES].map(t=>`<option value="${t}" ${dashType===t?"selected":""}>${t==="all"?"All account types":esc(t)}</option>`).join("")}</select></div>${acctMini}
@@ -976,6 +986,21 @@ function dashboardHTML(){
     ${recent.length ? recent.map(miniTxRow).join("") : `<div class="empty">No transactions yet. Click “Add Transaction” to get started.</div>`}</div>`;
 }
 
+function filteredTransactions(){
+  const ym = state.settings.viewMonth;
+  const monthFilter = filters.month || "view";
+  const range = monthFilterRange(monthFilter, ym);
+  let list = sortedTx(state.transactions);
+  if(filters.type !== "all") list = list.filter(t=>t.type===filters.type);
+  if(filters.category !== "all") list = list.filter(t=>categoryMatchesName(t.category, filters.category));
+  if(filters.account !== "all") list = list.filter(t=>t.accountId===filters.account || t.toAccountId===filters.account);
+  if(range) list = list.filter(t => t.date >= range.start && t.date <= range.end);
+  if(filters.q){
+    const q = filters.q.toLowerCase();
+    list = list.filter(t => (t.description+" "+t.category+" "+accountName(t.accountId)).toLowerCase().includes(q));
+  }
+  return list;
+}
 function transactionsHTML(){
   const ym = state.settings.viewMonth;
   const faTx = focusedAccount();
@@ -987,15 +1012,7 @@ function transactionsHTML(){
   for(let i=11;i>=0;i--) monthChoices.push(addMonths(ym,-i));
   if(effectiveYm && monthChoices.indexOf(effectiveYm) === -1) monthChoices.unshift(effectiveYm);
   const monthOptions = monthChoices.map(my => `<option value="${my}" ${monthFilter===my?"selected":""}>${monthLabel(my)}</option>`).join("");
-  let list = sortedTx(state.transactions);
-  if(filters.type !== "all") list = list.filter(t=>t.type===filters.type);
-  if(filters.category !== "all") list = list.filter(t=>categoryMatchesName(t.category, filters.category));
-  if(filters.account !== "all") list = list.filter(t=>t.accountId===filters.account || t.toAccountId===filters.account);
-  if(range) list = list.filter(t => t.date >= range.start && t.date <= range.end);
-  if(filters.q){
-    const q = filters.q.toLowerCase();
-    list = list.filter(t => (t.description+" "+t.category+" "+accountName(t.accountId)).toLowerCase().includes(q));
-  }
+  const list = filteredTransactions();
   const tot = totalsForRange(range, focusAccountId);
   const cats = ["all", ...allCategoryNames()];
   return `
@@ -1030,6 +1047,7 @@ function transactionsHTML(){
     <div class="field grow"><label>Search</label><input class="inp" id="fSearch" type="text" placeholder="Search description…" value="${esc(filters.q)}"></div>
     <button class="btn ghost" data-action="import-csv">⬆ Import CSV</button>
     <button class="btn ghost" data-action="import-pdf">⬆ Import PDF statement</button>
+    <button class="btn ghost" data-action="export-filtered-csv" title="Download a CSV of exactly what's shown — month, type, category, account and search filters applied">⬇ Export filtered (${list.length})</button>
     <button class="btn" data-action="add-tx">＋ Add Transaction</button>
   </div>
   <div class="card" style="padding:8px 16px">
@@ -1111,6 +1129,7 @@ function budgetsHTML(){
   }).join("");
   return `
   <h2 class="sec">Budgets</h2><p class="sec-sub">Monthly spending limits for ${monthLabel(ym)}. Use the month picker (top right) to check other months.</p>
+  ${budgetAgentSettings().enabled ? `<div class="card" style="margin-bottom:16px;border-left:5px solid #0f766e"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-size:24px">🧮</span><div style="flex:1;min-width:220px"><b>Not sure what your limits should be?</b><div class="muted" style="font-size:13px">The Budget Agent reads your spending history and suggests limits per category — then applies them in one click.</div></div><button class="btn btn-sm" style="background:#0f766e" data-action="nav" data-target="budget-agent">Get suggested budgets</button></div></div>` : ""}
   <div style="margin-bottom:14px;text-align:right"><button class="btn" data-action="add-budget">＋ Add Budget</button></div>
   ${state.budgets.length ? `<div class="grid-2eq">${rows}</div>` : `<div class="card empty"><div class="big">🎯</div>No budgets yet.<br><button class="btn btn-sm" style="margin-top:12px" data-action="add-budget">＋ Create your first budget</button></div>`}`;
 }
@@ -1390,6 +1409,7 @@ function normalizeState(){
   if(!state.merchantMemory || typeof state.merchantMemory !== "object" || Array.isArray(state.merchantMemory)) state.merchantMemory = {};
   if(!Array.isArray(state.suggestions)) state.suggestions = [];
   if(!Array.isArray(state.categorizationHistory)) state.categorizationHistory = [];
+  if(!Array.isArray(state.budgetChat)) state.budgetChat = [];
   if(!Array.isArray(state.budgets)) state.budgets = [];
   if(!Array.isArray(state.goals)) state.goals = [];
   (state.accounts || []).forEach(a => {
@@ -3786,6 +3806,7 @@ function updateImportSummary(){
 function renderImportPreview(){
   if(!pendingImport) return;
   const pitem = pendingImport;
+  pendingImport.rows.forEach(r => { if(r._origCategory === undefined) r._origCategory = r.category; });
   const rowsHtml = pitem.rows.map((r,i) => `<tr>
     <td><input type="checkbox" class="impInc" data-i="${i}" ${r.included===false?"":"checked"}></td>
     <td><input class="inp impDate" data-i="${i}" type="date" value="${esc(r.date)}" style="min-width:126px;padding:6px 8px"></td>
@@ -3812,7 +3833,7 @@ function renderImportPreview(){
       <div class="field"><label>Import into account</label><select class="inp" id="impAccount">${state.accounts.map(a=>`<option value="${a.id}" ${a.id===pitem.accountId?"selected":""}>${esc(a.name)}${a.last4 ? " ••" + esc(a.last4) : ""}${a.institution ? " (" + esc(a.institution) + ")" : ""}</option>`).join("")}</select></div>
       ${pdfControls}
     </div>
-    <label class="checkline"><input type="checkbox" id="impSkipDup" ${pitem.skipDuplicates===false?"":"checked"}> Skip duplicates (same date, amount &amp; description already in this account)</label>
+    <label class="checkline"><input type="checkbox" id="impSkipDup" ${pitem.skipDuplicates===false?"":"checked"}> Skip duplicates (same date, amount &amp; description already in this account before this import)</label>
     <label class="checkline"><input type="checkbox" id="impReverse" ${pitem.reverse?"checked":""}> Reverse expense/income (credit-card statement: charges are expenses)</label>
     <p class="note" id="impSummary"></p>
     <div class="imp-wrap"><table class="tbl imp-table">
@@ -3888,7 +3909,7 @@ function handleImportAndModalChange(e){
   if(t.id === "impDefaultType"){ pendingImport.defaultType = t.value; regeneratePdfRows(); renderImportPreview(); return true; }
   if(t.classList && t.classList.contains("impType")){
     const r = pendingImport.rows[+t.dataset.i];
-    if(r){ r.type = t.value; r.category = guessCategory(r.description, r.type); }
+    if(r){ r.type = t.value; r.category = guessCategory(r.description, r.type); r._origCategory = r.category; }
     renderImportPreview();
     return true;
   }
@@ -3983,22 +4004,26 @@ function confirmImport(){
   if(!accountId || !state.accounts.some(a=>a.id===accountId)){ toast("Choose an account to import into first."); return; }
   const normDesc = s2 => String(s2||"").toLowerCase().replace(/\s+/g," ").trim();
   const ai = aiSettings();
+  const preExistingTx = state.transactions.slice();
   let added = 0, dups = 0, skipped = 0, queued = 0;
+  const batchAdded = [];
   for(const r of pitem.rows){
     if(r.included === false){ skipped++; continue; }
     const amt = Math.round((parseFloat(r.amount) || 0) * 100) / 100;
     if(!r.date || !(amt > 0) || !r.description){ skipped++; continue; }
     if(pitem.skipDuplicates){
-      const dup = state.transactions.some(t => t.accountId === accountId && t.date === r.date &&
+      const dup = preExistingTx.some(t => t.accountId === accountId && t.date === r.date &&
         Math.abs(t.amount - amt) < 0.005 && t.type === r.type && normDesc(t.description) === normDesc(r.description));
       if(dup){ dups++; continue; }
     }
+    const userEditedCat = (r._origCategory && r.category && r.category !== r._origCategory) ? ensureCategory(r.category, r.type) : "";
+    if(userEditedCat) rememberMerchant(r.description, userEditedCat, r.type, amt, "manual");
     let category = ensureCategory(r.category, r.type);
     let classification = null;
     try{
       classification = classifyTransaction({description:r.description, amount:amt, type:r.type, date:r.date, accountId:accountId, currentCategory:category, currentConfidence:66});
     }catch(e){ console.error(e); }
-    if(classification && ai.enabled && classification.confidence >= ai.autoThreshold){
+    if(classification && ai.enabled && classification.confidence >= ai.autoThreshold && !userEditedCat){
       category = ensureCategory(classification.category, r.type);
       if(classification.confidence >= 92) rememberMerchant(r.description, category, r.type, amt, "auto");
       recordCategorization({date:r.date, description:r.description, category:category, confidence:classification.confidence, status:"auto", source:"import"});
@@ -4010,8 +4035,20 @@ function confirmImport(){
       notes: "Imported from " + (pitem.source === "pdf" ? "PDF statement" : "CSV") + " • " + String(pitem.filename).slice(0,42)
     };
     state.transactions.push(tx);
-    if(classification && ai.enabled && ai.scanOnImport && classification.confidence < ai.autoThreshold && shouldQueueSuggestion(category, classification, "import")){
+    if(classification && ai.enabled && ai.scanOnImport && !userEditedCat && classification.confidence < ai.autoThreshold && shouldQueueSuggestion(category, classification, "import")){
       if(createSuggestionForTx(tx, classification, "import")) queued++;
+    }
+    batchAdded.push({tx:tx, edited:!!userEditedCat});
+    if(userEditedCat){
+      const mkey = merchantKeyOf(r.description);
+      batchAdded.slice(0, -1).forEach(b => {
+        if(b.edited || b.tx.type !== r.type) return;
+        if(merchantKeyOf(b.tx.description) !== mkey) return;
+        if(userEditedCat.startsWith(b.tx.category + ": ")){
+          b.tx.category = userEditedCat;
+          rememberMerchant(b.tx.description, userEditedCat, b.tx.type, b.tx.amount, "manual");
+        }
+      });
     }
     added++;
   }
@@ -4232,15 +4269,42 @@ function lookupMerchantMemory(desc){
     {k:toks[0], spec:0.72, label:"merchant match (first word)"}
   ];
   const seen = new Set();
+  let hit = null;
   for(const c of candidates){
     if(seen.has(c.k)) continue; seen.add(c.k);
-    if(map[c.k] && toks[0].length >= 3) return {entry:map[c.k], key:c.k, spec:c.spec, label:c.label};
+    if(map[c.k] && toks[0].length >= 3){ hit = {entry:map[c.k], key:c.k, spec:c.spec, label:c.label}; break; }
   }
-  for(const k in map){
-    if(k.startsWith(key + " ") || key.startsWith(k + " "))
-      return {entry:map[k], key:k, spec:0.82, label:"similar merchant name"};
+  if(!hit){
+    for(const k in map){
+      if(k.startsWith(key + " ") || key.startsWith(k + " ")){ hit = {entry:map[k], key:k, spec:0.82, label:"similar merchant name"}; break; }
+    }
   }
-  return null;
+  // Merchant-family match: entries sharing the first word (e.g. every
+  // SPEEDWAY location). Generalizes what you taught at one location to all
+  // locations — crucially so a subcategory you picked once (Auto: Fuel)
+  // stops reverting to the Brand Agent's parent vote (Auto) at the next
+  // store/city. Only unanimous families qualify, so genuinely ambiguous
+  // brands (Amazon-as-Shopping vs Amazon-as-Subscriptions) stay excluded.
+  const first = toks[0];
+  if(first && first.length >= 3){
+    const famKeys = Object.keys(map).filter(k => k === first || k.startsWith(first + " "));
+    const confirmedFam = famKeys.filter(k => map[k] && (map[k].confirmedCount > 0));
+    const confCats = new Set(confirmedFam.map(k => map[k].category).filter(Boolean));
+    if(confirmedFam.length && confCats.size === 1){
+      const famKey = confirmedFam[0];
+      const famCat = map[famKey].category;
+      if(!hit) return {entry:map[famKey], key:famKey, spec:0.72, label:"merchant family match (first word)"};
+      // A confirmed family category overrides an exact entry that was only
+      // ever auto-learned (never confirmed by you).
+      if(!(hit.entry.confirmedCount > 0) && hit.entry.category !== famCat)
+        return {entry:map[famKey], key:famKey, spec:0.72, label:"merchant family match (first word)"};
+    }
+    if(!hit && famKeys.length){
+      const allCats = new Set(famKeys.map(k => map[k] && map[k].category).filter(Boolean));
+      if(allCats.size === 1) return {entry:map[famKeys[0]], key:famKeys[0], spec:0.72, label:"merchant family match (first word)"};
+    }
+  }
+  return hit;
 }
 function rememberMerchant(desc, category, type, amount, source){
   const ai = aiSettings();
@@ -4251,7 +4315,9 @@ function rememberMerchant(desc, category, type, amount, source){
   const existing = state.merchantMemory[key];
   const confirmed = (source === "confirmed" || source === "manual" || source === "corrected");
   if(existing){
-    existing.category = category;
+    // Agents auto-learning must never downgrade a category you confirmed
+    // yourself (e.g. your Auto: Fuel) back to a parent-level guess (Auto).
+    if(confirmed || !(existing.confirmedCount > 0)) existing.category = category;
     existing.type = type || existing.type;
     existing.count = (existing.count || 0) + 1;
     if(confirmed) existing.confirmedCount = (existing.confirmedCount || 0) + 1;
@@ -4771,7 +4837,8 @@ const AGENT_INFO = [
   {name:"Keyword Agent", icon:"🔎", desc:"Reads descriptions for category clues like “rent”, “pharmacy”, “payroll” or “dividend”, including your own custom categories.", foot:"Medium trust"},
   {name:"History Pattern Agent", icon:"📈", desc:"Looks at your past transactions: if similar past purchases were mostly one category, it votes with that history.", foot:"High trust"},
   {name:"Account Context Agent", icon:"🏦", desc:"Uses where the money moved as a clue — dividends/interest in investments, payroll in checking, travel purchases on a card.", foot:"Supporting vote"},
-  {name:"Supervisor Agent", icon:"⚖️", desc:"Weighs all votes into one confidence score. Confident enough? It applies the category itself. Unsure? It queues a suggestion for your confirmation.", foot:"Arbiter"}
+  {name:"Supervisor Agent", icon:"⚖️", desc:"Weighs all votes into one confidence score. Confident enough? It applies the category itself. Unsure? It queues a suggestion for your confirmation.", foot:"Arbiter"},
+  {name:"Budget Agent", icon:"🧮", desc:"Turns your whole transaction history into insights, a next-month forecast and suggested budgets — with goal-aware trimming and a chat panel. Lives in its own Budget Agent page.", foot:"Version 2"}
 ];
 function aiAgentsHTML(){
   const ai = aiSettings();
@@ -5042,7 +5109,577 @@ function detectAccountLast4(text, filename, grid){
 }
 
 /* ================= Render ================= */
-const VIEWS = {dashboard:dashboardHTML, transactions:transactionsHTML, accounts:accountsHTML, bills:billsHTML, agents:aiAgentsHTML, budgets:budgetsHTML, goals:goalsHTML, reports:reportsHTML, settings:settingsHTML};
+
+/* ================= V5: Budgeting Agent (v2.0) ================= */
+function budgetAgentSettings(){
+  const d = {enabled:true, lookbackMonths:6, bufferPct:10, goalAware:true};
+  if(!state.settings) state.settings = {};
+  if(!state.settings.budgetAgent || typeof state.settings.budgetAgent !== "object") state.settings.budgetAgent = {};
+  const ba = state.settings.budgetAgent;
+  for(const k in d) if(ba[k] === undefined) ba[k] = d[k];
+  ba.lookbackMonths = Math.max(1, Math.min(24, parseInt(ba.lookbackMonths, 10) || 6));
+  ba.bufferPct = Math.max(0, Math.min(50, Number(ba.bufferPct) || 0));
+  ba.enabled = ba.enabled !== false;
+  ba.goalAware = ba.goalAware !== false;
+  return ba;
+}
+function baParentOf(cat){ const p = subcategoryParts(cat); return p ? p.parent : String(cat || ""); }
+function baMonthKey(dateStr){ const m = String(dateStr || "").match(/^(\d{4}-\d{2})/); return m ? m[1] : null; }
+function baDataMonths(){
+  const set = new Set();
+  (state.transactions || []).forEach(t => { const k = baMonthKey(t.date); if(k && (t.type === "expense" || t.type === "income")) set.add(k); });
+  return [...set].sort();
+}
+function baMedian(vals){
+  if(!vals || !vals.length) return 0;
+  const v = [...vals].sort((a, b) => a - b);
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+}
+function baRound2(x){ return Math.round((Number(x) || 0) * 100) / 100; }
+function baRound10(x){ return Math.max(10, Math.round((Number(x) || 0) / 10) * 10); }
+function baGoalsMonthlyNeed(){
+  const nowYm = ymOf(new Date());
+  let need = 0;
+  const details = [];
+  (state.goals || []).forEach(g => {
+    const left = Math.max(0, (+g.target || 0) - (+g.current || 0));
+    if(left <= 0) return;
+    let months = 6;
+    if(g.deadline){
+      const dm = baMonthKey(g.deadline);
+      if(dm){ const a = dm.split("-"), b = nowYm.split("-"); months = (+a[0] - +b[0]) * 12 + (+a[1] - +b[1]); }
+    }
+    const monthly = baRound2(months <= 0 ? left : left / months);
+    need += monthly;
+    details.push({goal:g, left:baRound2(left), months:Math.max(months, 0), monthly:monthly});
+  });
+  return {need:baRound2(need), details:details};
+}
+function baDetectRecurring(){
+  const groups = {};
+  (state.transactions || []).filter(t => t.type === "expense").forEach(t => {
+    const key = merchantKeyOf(t.description);
+    if(!key) return;
+    const gk = key + "|" + baParentOf(t.category);
+    (groups[gk] = groups[gk] || []).push(t);
+  });
+  const out = [];
+  Object.keys(groups).forEach(gk => {
+    const txs = groups[gk].slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    if(txs.length < 3) return;
+    const months = new Set(txs.map(t => String(t.date).slice(0, 7)));
+    const amts = txs.map(t => +t.amount || 0);
+    const med = baMedian(amts);
+    if(!(med > 0)) return;
+    const freqAmt = {};
+    amts.forEach(v => { freqAmt[v] = (freqAmt[v] || 0) + 1; });
+    let modeAmt = med, modeCount = 0;
+    Object.keys(freqAmt).forEach(k => { if(freqAmt[k] > modeCount){ modeCount = freqAmt[k]; modeAmt = parseFloat(k); } });
+    const modeShare = modeCount / txs.length;
+    const spread = (Math.max(...amts) - Math.min(...amts)) / med;
+    if(!(modeShare >= 0.5 || spread <= 0.35)) return;
+    const intervals = [];
+    for(let i = 1; i < txs.length; i++) intervals.push(daysBetween(txs[i - 1].date, txs[i].date));
+    const medInt = baMedian(intervals);
+    let cadence = null;
+    if(months.size >= 3 && medInt >= 20 && medInt <= 40) cadence = "Monthly";
+    else if(txs.length >= 6 && medInt >= 5 && medInt <= 10) cadence = "Weekly";
+    else return;
+    const typical = baRound2(modeShare >= 0.5 ? modeAmt : med);
+    const last = txs[txs.length - 1];
+    const key = merchantKeyOf(last.description);
+    const tracked = (state.recurring || []).some(r => r.active && merchantKeyOf(r.name) === key && Math.abs((+r.amount || 0) - typical) <= Math.max(1, typical * 0.2));
+    const intDays = Math.round(medInt) || 30;
+    out.push({
+      key:key, name:last.description, category:last.category, parent:baParentOf(last.category),
+      amount:typical, cadence:cadence, frequency:cadence === "Weekly" ? "weekly" : "monthly",
+      customDays:intDays, count:txs.length, months:months.size, lastDate:last.date,
+      nextDate:addDaysISO(last.date, intDays), accountId:last.accountId || "",
+      monthlyCost:baRound2(cadence === "Weekly" ? typical * 52 / 12 : typical), tracked:tracked
+    });
+  });
+  out.sort((a, b) => b.monthlyCost - a.monthlyCost);
+  return out;
+}
+function baCategoryAnalysis(){
+  const cfg = budgetAgentSettings();
+  const dataMonths = baDataMonths();
+  const anchor = dataMonths.length ? dataMonths[dataMonths.length - 1] : (state.settings.viewMonth || ymOf(new Date()));
+  const windowMonths = trailingMonths(anchor, cfg.lookbackMonths);
+  const firstData = dataMonths.length ? dataMonths[0] : anchor;
+  let effStartIdx = 0;
+  while(effStartIdx < windowMonths.length - 1 && windowMonths[effStartIdx] < firstData) effStartIdx++;
+  const spanMonths = windowMonths.slice(effStartIdx);
+  const spanCount = Math.max(1, spanMonths.length);
+  const parents = {};
+  (state.transactions || []).filter(t => t.type === "expense").forEach(t => { const p = baParentOf(t.category); if(p && p !== "Transfer") parents[p] = true; });
+  const cats = [];
+  Object.keys(parents).forEach(parent => {
+    const series = windowMonths.map(ym => baRound2(spentOnCategory(ym, parent)));
+    const spanVals = series.slice(effStartIdx);
+    const total = baRound2(spanVals.reduce((s, v) => s + v, 0));
+    if(!(total > 0)) return;
+    const nonzero = spanVals.filter(v => v > 0);
+    const mean = total / spanCount;
+    const typical = nonzero.length ? baMedian(nonzero) : 0;
+    const last = spanVals[spanVals.length - 1] || 0;
+    const prev = spanVals.length > 1 ? spanVals[spanVals.length - 2] : 0;
+    const last3 = spanVals.slice(-3);
+    const last3Avg = last3.reduce((s, v) => s + v, 0) / Math.max(1, last3.length);
+    let slope = 0;
+    if(spanVals.length >= 3){
+      const n = spanVals.length, mx = (n - 1) / 2, my = mean;
+      let num = 0, den = 0;
+      spanVals.forEach((v, i) => { num += (i - mx) * (v - my); den += (i - mx) * (i - mx); });
+      slope = den ? num / den : 0;
+    }
+    let streak = 0;
+    for(let i = spanVals.length - 1; i > 0; i--){ if(spanVals[i] > spanVals[i - 1]) streak++; else break; }
+    const variance = spanVals.length ? spanVals.reduce((s, v) => s + Math.pow(v - mean, 2), 0) / spanVals.length : 0;
+    const volatility = mean > 0 ? Math.sqrt(variance) / mean : 0;
+    const forecast = baRound2(Math.max(0, 0.5 * last3Avg + 0.5 * (typical || mean)));
+    let suggestedRaw = (0.5 * mean + 0.5 * (typical || mean)) * (1 + cfg.bufferPct / 100);
+    let recMonthly = 0;
+    (state.recurring || []).filter(r => r.active && r.type !== "income" && baParentOf(r.category) === parent).forEach(r => { recMonthly += monthlyEquivalent(r); });
+    recMonthly = baRound2(recMonthly);
+    let floorNote = "";
+    if(recMonthly > suggestedRaw){ suggestedRaw = recMonthly; floorNote = "covers your recurring bills here"; }
+    const existing = (state.budgets || []).find(b => b.category === parent);
+    cats.push({
+      parent:parent, series:series, spanValues:spanVals, total:total, mean:baRound2(mean),
+      typical:baRound2(typical), last:baRound2(last), prev:baRound2(prev), last3Avg:baRound2(last3Avg),
+      slope:baRound2(slope), streak:streak, volatility:baRound2(volatility), forecast:forecast,
+      suggestedRaw:suggestedRaw, suggested:baRound10(suggestedRaw), recMonthly:recMonthly, floorNote:floorNote,
+      existingLimit:existing ? (+existing.limit || 0) : 0, hasBudget:!!existing,
+      activeMonths:nonzero.length, momChange:baRound2(last - prev),
+      momPct:prev > 0 ? baRound2((last - prev) / prev * 100) : null, goalTrim:0
+    });
+  });
+  cats.sort((a, b) => b.total - a.total);
+  const incSeries = windowMonths.map(ym => baRound2((state.transactions || []).filter(t => t.type === "income" && inMonth(t, ym)).reduce((s, t) => s + (+t.amount || 0), 0)));
+  const incSpan = incSeries.slice(effStartIdx);
+  const incTotal = incSpan.reduce((s, v) => s + v, 0);
+  const incMean = incTotal / spanCount;
+  const incNonzero = incSpan.filter(v => v > 0);
+  const incLast3 = incSpan.slice(-3);
+  const incLast3Avg = incLast3.reduce((s, v) => s + v, 0) / Math.max(1, incLast3.length);
+  const forecastIncome = incTotal > 0 ? baRound2(0.5 * incLast3Avg + 0.5 * (incNonzero.length ? baMedian(incNonzero) : incMean)) : 0;
+  const forecastExpenses = baRound2(cats.reduce((s, c) => s + c.forecast, 0));
+  const goals = baGoalsMonthlyNeed();
+  let goalTrimTotal = 0;
+  const rawSuggestedTotal = cats.reduce((s, c) => s + c.suggested, 0);
+  if(cfg.goalAware && forecastIncome > 0 && goals.need > 0){
+    const affordable = forecastIncome - goals.need;
+    if(affordable > 0 && rawSuggestedTotal > affordable){
+      const excess = rawSuggestedTotal - affordable;
+      const essentials = ["Housing", "Utilities", "Healthcare", "Groceries", "Auto"];
+      const discretionary = cats.filter(c => essentials.indexOf(c.parent) === -1);
+      const discTotal = discretionary.reduce((s, c) => s + c.suggested, 0);
+      if(discTotal > 0) discretionary.forEach(c => {
+        const cut = Math.min(c.suggested * 0.45, excess * (c.suggested / discTotal));
+        if(cut > 0){
+          const old = c.suggested;
+          c.suggested = baRound10(Math.max(10, old - cut));
+          const realCut = old - c.suggested;
+          if(realCut > 0){ c.goalTrim = realCut; goalTrimTotal += realCut; }
+        }
+      });
+    }
+  }
+  const totalSpend = baRound2(cats.reduce((s, c) => s + c.total, 0));
+  return {
+    cfg:cfg, anchor:anchor, nextYm:addMonths(anchor, 1), windowMonths:windowMonths, spanMonths:spanMonths,
+    spanCount:spanCount, firstDataMonth:firstData, categories:cats,
+    totalSpend:totalSpend, avgMonthlySpend:baRound2(totalSpend / spanCount),
+    lastMonthSpend:baRound2(cats.reduce((s, c) => s + c.last, 0)),
+    prevMonthSpend:baRound2(cats.reduce((s, c) => s + c.prev, 0)),
+    forecastExpenses:forecastExpenses, forecastIncome:forecastIncome,
+    forecastSurplus:baRound2(forecastIncome - forecastExpenses),
+    income:{series:incSeries, span:incSpan, total:baRound2(incTotal), mean:baRound2(incMean), last:baRound2(incSpan[incSpan.length - 1] || 0), prev:baRound2(incSpan.length > 1 ? incSpan[incSpan.length - 2] : 0), forecast:forecastIncome, activeMonths:incNonzero.length},
+    goals:goals, suggestedTotal:cats.reduce((s, c) => s + c.suggested, 0), rawSuggestedTotal:rawSuggestedTotal,
+    goalTrimTotal:baRound2(goalTrimTotal), detectedRecurring:baDetectRecurring()
+  };
+}
+function baInsights(a){
+  const out = [];
+  if(!a.categories.length) return out;
+  if(a.prevMonthSpend > 0 && a.lastMonthSpend > 0){
+    const mom = baRound2((a.lastMonthSpend - a.prevMonthSpend) / a.prevMonthSpend * 100);
+    const up = mom > 0;
+    out.push({level:Math.abs(mom) >= 15 ? (up ? "warn" : "good") : "info", icon:up ? "📈" : "📉",
+      title:(up ? "Spending rose" : "Spending fell") + " " + monthLabel(a.anchor),
+      text:money(a.lastMonthSpend) + " spent in " + monthLabel(a.anchor) + " vs " + money(a.prevMonthSpend) + " in " + monthLabel(addMonths(a.anchor, -1)) + " (" + (up ? "+" : "") + mom + "% month-over-month)."});
+  }
+  const top = a.categories[0];
+  if(top && a.lastMonthSpend > 0){
+    out.push({level:"info", icon:(catMeta(top.parent).icon || "🧮"), title:"Biggest category: " + top.parent,
+      text:money(top.last) + " last month — " + baRound2(top.last / a.lastMonthSpend * 100) + "% of all spending. Its typical month is " + money(top.typical) + "."});
+  }
+  a.categories.forEach(c => {
+    if(c.typical > 0 && c.last > c.typical * 1.35 && (c.last - c.typical) >= 25 && c.activeMonths >= 2)
+      out.push({level:"warn", icon:"⚠️", title:c.parent + " spiked last month",
+        text:money(c.last) + " vs a typical " + money(c.typical) + " month (" + signedMoney(c.last - c.typical) + "). Worth a quick look before it becomes the new normal."});
+    if(c.streak >= 3)
+      out.push({level:"warn", icon:"↗️", title:c.parent + " is creeping up",
+        text:"Higher than the month before for " + c.streak + " months in a row (" + c.spanValues.slice(-4).map(v => money(v)).join(" → ") + ")."});
+    if(c.hasBudget && c.last > c.existingLimit)
+      out.push({level:"bad", icon:"🎯", title:c.parent + " went over budget",
+        text:money(c.last) + " spent vs your " + money(c.existingLimit) + " budget in " + monthLabel(a.anchor) + ". Suggested budget from history: " + money(c.suggested) + "."});
+  });
+  const subs = a.detectedRecurring.filter(r => r.parent === "Subscriptions");
+  if(subs.length){
+    const tot = subs.reduce((s, r) => s + r.monthlyCost, 0);
+    out.push({level:"info", icon:"🔔", title:"Subscriptions detected: " + money(tot) + "/mo",
+      text:subs.map(r => r.name.slice(0, 26) + " " + money(r.amount)).join(" · ") + ". Review anything you no longer use — cancelling one is an instant raise."});
+  }
+  const trimCats = a.categories.filter(c => c.hasBudget && c.existingLimit > c.suggested);
+  if(trimCats.length){
+    const frees = trimCats.reduce((s, c) => s + (c.existingLimit - c.suggested), 0);
+    out.push({level:"good", icon:"✂️", title:"Budget trim worth " + money(frees) + "/mo",
+      text:trimCats.map(c => c.parent + " " + money(c.existingLimit) + " → " + money(c.suggested)).join(" · ") + ". Tightening to those levels frees cash without going below your typical spending."});
+  }
+  if(a.income.last > 0){
+    const net = baRound2(a.income.last - a.lastMonthSpend);
+    out.push({level:net >= 0 ? "good" : "bad", icon:"🏦", title:"Last month kept " + money(net) + " (" + baRound2(net / a.income.last * 100) + "% savings rate)",
+      text:"Income " + money(a.income.last) + " · expenses " + money(a.lastMonthSpend) + " in " + monthLabel(a.anchor) + "."});
+  }
+  if(a.goals.need > 0){
+    const gap = baRound2(a.goals.need - a.forecastSurplus);
+    if(gap > 0) out.push({level:"warn", icon:"🏆", title:"Goals need " + money(a.goals.need) + "/mo",
+      text:"Your savings goals need about " + money(a.goals.need) + " a month to hit their dates, but next month's forecast surplus is " + money(a.forecastSurplus) + ". " + (a.goalTrimTotal > 0 ? "Suggested budgets were already trimmed by " + money(a.goalTrimTotal) + " toward this. " : "") + "To close the gap: trim discretionary budgets or add income."});
+    else out.push({level:"good", icon:"🏆", title:"Goals on track",
+      text:"Forecast surplus " + money(a.forecastSurplus) + " covers the " + money(a.goals.need) + "/mo your goals need. 🎉"});
+  }
+  const lvlRank = {bad:0, warn:1, good:2, info:3};
+  out.sort((x, y) => (lvlRank[x.level] ?? 3) - (lvlRank[y.level] ?? 3));
+  return out.slice(0, 10);
+}
+function baApplyBudget(cat, limit){
+  const existing = (state.budgets || []).find(b => b.category === cat);
+  const prev = existing ? +existing.limit || 0 : 0;
+  if(existing) existing.limit = limit;
+  else state.budgets.push({category:cat, limit:limit});
+  return prev;
+}
+function baChatMessages(){
+  if(!Array.isArray(state.budgetChat)) state.budgetChat = [];
+  return state.budgetChat;
+}
+const BA_CATEGORY_ALIASES = {gas:"Auto", fuel:"Auto", car:"Auto", food:"Dining", restaurant:"Dining", restaurants:"Dining", grocery:"Groceries", groceries:"Groceries", supermarket:"Groceries", bills:"Utilities", utility:"Utilities", utilities:"Utilities", subscription:"Subscriptions", subscriptions:"Subscriptions", rent:"Housing", housing:"Housing", health:"Healthcare", medical:"Healthcare", pharmacy:"Healthcare", shopping:"Shopping", clothes:"Shopping", travel:"Travel", trip:"Travel", trips:"Travel", entertainment:"Entertainment", gifts:"Gifts", gift:"Gifts", fees:"Fees", fee:"Fees"};
+function baFindCategory(qLower, a){
+  const parents = [];
+  const seen = new Set();
+  const addP = p => { if(p && !seen.has(p)){ seen.add(p); parents.push(p); } };
+  if(a) a.categories.forEach(c => addP(c.parent));
+  categoryNamesForType("expense").forEach(n => addP(baParentOf(n)));
+  (state.budgets || []).forEach(b => addP(baParentOf(b.category)));
+  let best = null;
+  parents.forEach(p => { const lp = String(p).toLowerCase(); if(qLower.includes(lp) && (!best || lp.length > String(best).toLowerCase().length)) best = p; });
+  if(best) return best;
+  for(const alias in BA_CATEGORY_ALIASES){
+    if(qLower.includes(alias)){
+      const canon = BA_CATEGORY_ALIASES[alias];
+      const eff = translateBuiltinCategoryName(canon);
+      if(parents.includes(eff)) return eff;
+      if(parents.includes(canon)) return canon;
+    }
+  }
+  const allNames = categoryNamesForType("expense");
+  for(const n of allNames){ if(qLower.includes(String(n).toLowerCase())) return baParentOf(n); }
+  return null;
+}
+function baParsePeriod(qLower, a){
+  const anchor = a.anchor;
+  let m = qLower.match(/last (\d+) months|past (\d+) months/);
+  if(m){
+    const n = Math.min(24, Math.max(1, parseInt(m[1] || m[2], 10) || 3));
+    return {label:"last " + n + " months", months:trailingMonths(anchor, n)};
+  }
+  if(/last month|previous month/.test(qLower)){ const ym = addMonths(anchor, -1); return {label:monthLabel(ym), months:[ym]}; }
+  if(/this month|current month/.test(qLower)) return {label:monthLabel(anchor), months:[anchor]};
+  const monthNames = {january:1, february:2, march:3, april:4, may:5, june:6, july:7, august:8, september:9, october:10, november:11, december:12};
+  for(const name in monthNames){
+    if(qLower.includes(name)){
+      let y = parseInt(String(anchor).slice(0, 4), 10) || new Date().getFullYear();
+      let cand = y + "-" + pad(monthNames[name]);
+      if(cand > anchor){ y--; cand = y + "-" + pad(monthNames[name]); }
+      return {label:monthLabel(cand), months:[cand]};
+    }
+  }
+  return {label:monthLabel(anchor), months:[anchor]};
+}
+function baSpend(parent, months){
+  return baRound2(months.reduce((s, ym) => s + spentOnCategory(ym, parent), 0));
+}
+function baAnswer(qRaw){
+  const ql = " " + String(qRaw || "").toLowerCase() + " ";
+  const a = baCategoryAnalysis();
+  const anchorLabel = monthLabel(a.anchor);
+  const cat = baFindCategory(ql, a);
+  const catObj = cat ? a.categories.find(c => c.parent === cat) : null;
+  const nums = (String(qRaw || "").match(/\d+(?:\.\d+)?/g) || []).map(x => parseFloat(x)).filter(x => x > 0);
+  const lastNum = nums.length ? nums[nums.length - 1] : 0;
+  const helpText = "Here's what I can do — all offline, reading only your Ledgerly history:\n• \"How much did I spend on groceries last month?\" (or \"...in the last 3 months\", \"...in October\")\n• \"What's my biggest expense category?\" / \"Show my largest transactions\"\n• \"What's the trend for dining?\"\n• \"Forecast next month\" / \"Can I afford a $500 vacation?\"\n• \"What recurring expenses do you see?\" / audit my subscriptions\n• \"Which budgets did I go over?\" / \"What should my budgets be?\"\n• \"How much do my goals need per month?\" / \"How is my savings rate?\"\n• \"Set my Dining budget to 300\" — I'll create or update it right away.";
+  if(/help|what can you do|who are you|options|commands/.test(ql)) return helpText;
+  // Set / update a budget via chat
+  if(/budget/.test(ql) && lastNum > 0 && cat && !/(should|what|suggest|recommend|ideal)/.test(ql) && /(set|make|create|update|change|put|is|to)\b/.test(ql)){
+    const limit = baRound2(lastNum);
+    const prev = baApplyBudget(cat, limit);
+    return (prev ? "Updated your " + cat + " budget from " + money(prev) + " to " : "Created a " + cat + " budget of ") + money(limit) + "/month. ✓\nHistory says you typically spend " + (catObj ? money(catObj.typical) + " in a typical month (avg " + money(catObj.mean) + ")" : "— no spending history in this category yet") + ", so " + (catObj && limit >= catObj.typical ? "that's comfortably above typical." : "keep an eye on it — it's below your typical month.");
+  }
+  // Affordability
+  if(/afford/.test(ql) && lastNum > 0){
+    const headroomCats = a.categories.filter(c => ["Dining", "Shopping", "Entertainment", "Subscriptions", "Gifts", "Travel"].indexOf(c.parent) !== -1);
+    const headroom = baRound2(headroomCats.reduce((s, c) => s + (c.suggested - c.last), 0));
+    if(lastNum <= a.forecastSurplus) return "Yes — comfortably. Next month's forecast surplus is " + money(a.forecastSurplus) + " (forecast income " + money(a.forecastIncome) + " vs expenses " + money(a.forecastExpenses) + "), so a " + money(lastNum) + " spend fits without touching your usual budgets.";
+    return "Tight, but doable with a trim. A " + money(lastNum) + " spend is " + money(lastNum - a.forecastSurplus) + " more than next month's forecast surplus of " + money(a.forecastSurplus) + "." + (headroom > 0 ? "\nYour discretionary budgets have about " + money(headroom) + " of headroom vs last month's pace — trimming there covers it." : "\nYou'd need to trim discretionary budgets (Dining, Shopping, Entertainment, Travel) or draw on savings to cover it.");
+  }
+  // Forecast
+  if(/forecast|predict|next month|coming month|expect next|budget for next/.test(ql)){
+    if(cat){
+      if(catObj) return catObj.parent + " forecast for " + monthLabel(a.nextYm) + ": about " + money(catObj.forecast) + ".\nThat's based on a typical month of " + money(catObj.typical) + ", a 3-month average of " + money(catObj.last3Avg) + ", and last month's " + money(catObj.last) + (catObj.slope ? ". Trend: " + (catObj.slope > 0 ? "+" : "") + money(catObj.slope) + "/month." : ".");
+      return "No spending history yet for " + cat + ", so I can't forecast it — once a few transactions land I'll pick up the pattern.";
+    }
+    return "Next month (" + monthLabel(a.nextYm) + ") forecast:\n• Expenses: about " + money(a.forecastExpenses) + " (last month: " + money(a.lastMonthSpend) + ", typical month: " + money(a.avgMonthlySpend) + ")\n• Income: about " + money(a.forecastIncome) + (a.income.activeMonths ? " (based on " + a.income.activeMonths + " month" + (a.income.activeMonths === 1 ? "" : "s") + " of income)" : " — no income history yet") + "\n• Projected balance: " + (a.forecastSurplus >= 0 ? "+" : "−") + money(Math.abs(a.forecastSurplus)) + (a.goals.need > 0 ? "\nYour goals need " + money(a.goals.need) + "/month — " + (a.forecastSurplus >= a.goals.need ? "the forecast covers it. 🎉" : "that's " + money(a.goals.need - a.forecastSurplus) + " more than the forecast surplus. See the goal-trim notes on the suggested budgets.") : ".");
+  }
+  // Recurring / subscriptions audit
+  if(/recurring|regular (bills|expenses|payments)|subscription/.test(ql)){
+    const det = a.detectedRecurring;
+    if(!det.length) return "I don't see any repeating merchants yet — I need at least 3 similar charges (roughly monthly, or weekly) before I'll call something recurring. The Bills & Recurring page also lists any bills you've set up yourself.";
+    const lines = det.slice(0, 8).map(r => "• " + r.name.slice(0, 34) + " — " + money(r.amount) + " " + r.cadence.toLowerCase() + " (" + r.parent + (r.tracked ? ", already tracked" : "") + ")");
+    const subsTot = det.filter(r => r.parent === "Subscriptions").reduce((s, r) => s + r.monthlyCost, 0);
+    return "Recurring expenses I can see in your history (" + det.length + "):\n" + lines.join("\n") + (subsTot > 0 ? "\nSubscriptions alone run about " + money(subsTot) + "/mo — worth an audit if you haven't looked lately." : "") + "\nOn the Budget Agent page you can one-click track any of these as a recurring bill.";
+  }
+  // Over budget
+  if(/over budget|exceeded|which budgets|budget status|how are my budgets/.test(ql)){
+    const over = a.categories.filter(c => c.hasBudget && c.last > c.existingLimit);
+    if(!over.length) return "Good news — none of your budgets were exceeded in " + anchorLabel + "." + (a.categories.some(c => c.hasBudget) ? " Budgets set: " + a.categories.filter(c => c.hasBudget).map(c => c.parent + " " + money(c.last) + "/" + money(c.existingLimit)).join(" · ") + "." : " You don't have category budgets yet — I can suggest some from your history (ask: \"What should my budgets be?\").");
+    return "Over budget in " + anchorLabel + ":\n" + over.map(c => "• " + c.parent + ": spent " + money(c.last) + " vs budget " + money(c.existingLimit) + " (" + money(c.last - c.existingLimit) + " over). Suggested from history: " + money(c.suggested) + ".").join("\n");
+  }
+  // Goals / savings rate
+  if(/goal|savings rate|how much.*save|save per month|afford.*goal/.test(ql)){
+    if(!a.goals.details.length) return "You haven't set any savings goals yet — add one on the Savings Goals page and I'll factor its monthly need into your budget suggestions.";
+    const lines = a.goals.details.map(d => "• " + d.goal.name + ": " + money(d.left) + " to go" + (d.months > 0 ? " by " + fmtDate(d.goal.deadline) + " → " + money(d.monthly) + "/mo" : " (deadline reached — " + money(d.monthly) + " now)"));
+    return "Your goals need about " + money(a.goals.need) + "/month in total:\n" + lines.join("\n") + "\nNext month's forecast surplus is " + money(a.forecastSurplus) + " — " + (a.forecastSurplus >= a.goals.need ? "that covers it. 🎉" : "a gap of " + money(a.goals.need - a.forecastSurplus) + ". The suggested budgets on this page already trim discretionary categories toward your goals" + (a.goalTrimTotal > 0 ? " (trimmed " + money(a.goalTrimTotal) + " so far)" : "") + ".");
+  }
+  // Income
+  if(/income|paycheck|salary|how much.*earn|paid me/.test(ql)){
+    if(!(a.income.total > 0)) return "I don't see any income transactions yet, so I can't gauge pay patterns. Once income lands, I'll track your monthly average and forecast it alongside spending.";
+    return "Income picture (through " + anchorLabel + "):\n• Last month: " + money(a.income.last) + "\n• Typical month: " + money(baMedian(a.income.span.filter(v => v > 0))) + " · average " + money(a.income.mean) + " over " + a.spanCount + " month" + (a.spanCount === 1 ? "" : "s") + "\n• Forecast for " + monthLabel(a.nextYm) + ": " + money(a.forecastIncome) + "\n• Savings rate last month: " + (a.income.last > 0 ? baRound2((a.income.last - a.lastMonthSpend) / a.income.last * 100) + "%" : "n/a") + " (expenses were " + money(a.lastMonthSpend) + ").";
+  }
+  // Biggest
+  if(/(biggest|largest|top|most expensive)/.test(ql)){
+    if(/transaction|purchase|charge|payment/.test(ql)){
+      const topTx = (state.transactions || []).filter(t => t.type === "expense" && String(t.date).slice(0, 7) === a.anchor).sort((x, y) => (+y.amount || 0) - (+x.amount || 0)).slice(0, 3);
+      if(!topTx.length) return "No expenses recorded in " + anchorLabel + " yet.";
+      return "Largest transactions in " + anchorLabel + ":\n" + topTx.map(t => "• " + t.description.slice(0, 40) + " — " + money(t.amount) + " (" + t.category + ", " + fmtDate(t.date) + ")").join("\n");
+    }
+    const top = a.categories[0];
+    if(!top) return "No spending history yet — import or add a few transactions and I'll rank your categories.";
+    return "Your biggest category is " + top.parent + ": " + money(top.last) + " last month (" + (a.lastMonthSpend > 0 ? baRound2(top.last / a.lastMonthSpend * 100) : 0) + "% of spending).\nThe top three: " + a.categories.slice(0, 3).map(c => c.parent + " " + money(c.last)).join(" · ") + ".";
+  }
+  // Suggested budgets
+  if(/budget/.test(ql) && /(should|suggest|recommend|ideal|right|what)/.test(ql)){
+    if(!a.categories.length) return "I need some spending history first — import a statement or add a few transactions, then ask again.";
+    const lines = a.categories.slice(0, 8).map(c => "• " + c.parent + ": " + money(c.suggested) + "/mo (typical " + money(c.typical) + ", last month " + money(c.last) + (c.hasBudget ? ", current budget " + money(c.existingLimit) : ", no budget yet") + ")");
+    return "Suggested monthly budgets from your history" + (a.cfg.goalAware && a.goalTrimTotal > 0 ? " (trimmed " + money(a.goalTrimTotal) + " to fund your goals)" : "") + ":\n" + lines.join("\n") + "\nTotal: " + money(a.suggestedTotal) + "/mo vs typical spending of " + money(a.avgMonthlySpend) + "/mo. Use the Apply buttons on this page — or say \"apply all\".";
+  }
+  if(/apply all|apply suggestions/.test(ql)){
+    let n = 0;
+    a.categories.forEach(c => { if(!c.hasBudget || c.existingLimit !== c.suggested){ baApplyBudget(c.parent, c.suggested); n++; } });
+    return n ? "Applied " + n + " suggested budget" + (n === 1 ? "" : "s") + " ✓ — check the Budgets page. Your total budget coverage is now " + money(a.suggestedTotal) + "/month across " + a.categories.length + " categories." : "Your budgets already match my suggestions — nothing to apply.";
+  }
+  // Trend for a category
+  if(cat && /(trend|compare|versus| vs |going|change|increase|decrease|pattern)/.test(ql)){
+    if(!catObj) return "No spending history yet for " + cat + ".";
+    const parts = a.spanMonths.map((ym, i) => monthShort(ym) + " " + money(catObj.spanValues[i] || 0));
+    return catObj.parent + " month by month (" + a.spanMonths.length + " months):\n" + parts.join(" · ") + "\nTrend: " + (catObj.slope > 0 ? "+" : "") + money(catObj.slope) + "/month · typical month " + money(catObj.typical) + " · last month " + money(catObj.last) + (catObj.momPct !== null ? " (" + (catObj.momPct > 0 ? "+" : "") + catObj.momPct + "% vs the month before)" : "") + ".";
+  }
+  // Cut / trim advice
+  if(/(cut|trim|reduce|spend less|save money)/.test(ql)){
+    const trims = a.categories.filter(c => c.hasBudget && c.existingLimit > c.suggested);
+    if(trims.length){
+      const frees = trims.reduce((s, c) => s + (c.existingLimit - c.suggested), 0);
+      return "Easiest trims — budgets set above what history suggests:\n" + trims.map(c => "• " + c.parent + ": " + money(c.existingLimit) + " → " + money(c.suggested) + " (you typically spend " + money(c.typical) + ")").join("\n") + "\nTightening those frees " + money(frees) + "/month. Apply them from the suggested-budgets list above.";
+    }
+    const disc = a.categories.filter(c => ["Dining", "Shopping", "Entertainment", "Subscriptions", "Gifts", "Travel"].indexOf(c.parent) !== -1).sort((x, y) => y.typical - x.typical).slice(0, 3);
+    if(disc.length) return "Your biggest discretionary categories:\n" + disc.map(c => "• " + c.parent + ": typical " + money(c.typical) + "/mo — a 10% trim frees about " + money(c.typical * 0.1) + "/mo").join("\n") + "\nSmall recurring ones add up: check \"What recurring expenses do you see?\" for cancellable items.";
+    return "I don't see discretionary spending to trim yet — most of your spending looks essential or uncategorised.";
+  }
+  // Category spend (default when a category is mentioned)
+  if(cat){
+    const per = baParsePeriod(ql, a);
+    const spend = baSpend(cat, per.months);
+    const n = (state.transactions || []).filter(t => t.type === "expense" && per.months.indexOf(String(t.date).slice(0, 7)) !== -1 && categoryMatchesName(t.category, cat)).length;
+    let extra = "";
+    if(per.months.length === 1){
+      const prevYm = addMonths(per.months[0], -1);
+      const prevSpend = baSpend(cat, [prevYm]);
+      if(prevSpend > 0) extra = "\nThat's " + signedMoney(spend - prevSpend) + " vs " + monthLabel(prevYm) + " (" + money(prevSpend) + ").";
+      else if(spend > 0) extra = "\nNo spending there in " + monthLabel(prevYm) + " for comparison.";
+    }
+    if(catObj) extra += "\nTypical month: " + money(catObj.typical) + " · average " + money(catObj.mean) + "/mo · suggested budget " + money(catObj.suggested) + (catObj.hasBudget ? " (your current budget: " + money(catObj.existingLimit) + ")" : " (no budget set yet — ask me to set one)") + ".";
+    return "You spent " + money(spend) + " on " + cat + " in " + per.label + " (" + n + " transaction" + (n === 1 ? "" : "s") + ")." + extra;
+  }
+  // Overall summary
+  if(/summary|overview|report|how.*doing|how much.*spent|total.*spent|spending.*total/.test(ql)){
+    if(!a.categories.length) return "No spending history yet — import a statement or add a few transactions, then I'll crunch the numbers. Meanwhile, try \"help\" to see what I can do.";
+    const mom = a.prevMonthSpend > 0 ? baRound2((a.lastMonthSpend - a.prevMonthSpend) / a.prevMonthSpend * 100) : null;
+    return "Spending summary through " + anchorLabel + ":\n• " + monthLabel(a.anchor) + ": " + money(a.lastMonthSpend) + " total" + (mom !== null ? " (" + (mom > 0 ? "+" : "") + mom + "% vs " + monthLabel(addMonths(a.anchor, -1)) + ")" : "") + "\n• Typical month: " + money(a.avgMonthlySpend) + " over " + a.spanCount + " months\n• Biggest: " + a.categories.slice(0, 3).map(c => c.parent + " " + money(c.last)).join(" · ") + "\n• Forecast for " + monthLabel(a.nextYm) + ": " + money(a.forecastExpenses) + " expenses vs " + money(a.forecastIncome) + " income." + (a.goals.need > 0 ? "\n• Goals need " + money(a.goals.need) + "/mo; forecast surplus is " + money(a.forecastSurplus) + "." : "");
+  }
+  return "I read your Ledgerly history through " + anchorLabel + " (" + a.categories.length + " spending categories, " + baDataMonths().length + " months), but I'm not sure what you're asking. " + helpText;
+}
+function baAsk(text){
+  const msgs = baChatMessages();
+  const clean = String(text || "").trim();
+  if(!clean) return;
+  msgs.push({role:"user", text:clean, ts:Date.now()});
+  let answer;
+  try{ answer = baAnswer(clean); }
+  catch(e){ console.error(e); answer = "Sorry — I hit a snag analysing that. Try asking about a category, your forecast, recurring bills or suggested budgets."; }
+  msgs.push({role:"agent", text:answer, ts:Date.now()});
+  while(msgs.length > 80) msgs.shift();
+  saveState();
+  render();
+  setTimeout(() => { const el = document.getElementById("baChatLog"); if(el) el.scrollTop = el.scrollHeight; }, 40);
+}
+function handleBudgetAgentChange(e){
+  const t = e.target;
+  const cfg = budgetAgentSettings();
+  if(t.id === "baEnabled"){ cfg.enabled = t.checked; saveState(); render(); toast(t.checked ? "🧮 Budget Agent on" : "Budget Agent paused"); return true; }
+  if(t.id === "baLookback"){ cfg.lookbackMonths = parseInt(t.value, 10) || 6; saveState(); render(); return true; }
+  if(t.id === "baBuffer"){ cfg.bufferPct = parseInt(t.value, 10) || 0; saveState(); render(); return true; }
+  if(t.id === "baGoalAware"){ cfg.goalAware = t.checked; saveState(); render(); toast(t.checked ? "Goal-aware suggestions on — discretionary budgets trim toward your goals" : "Goal-aware suggestions off"); return true; }
+  return false;
+}
+function budgetAgentDashboardHTML(){
+  try{
+    const cfg = budgetAgentSettings();
+    if(!cfg.enabled) return "";
+    const a = baCategoryAnalysis();
+    if(!a.categories.length) return "";
+    const surplus = a.forecastSurplus;
+    return `<div class="card" style="margin-bottom:20px;border-left:5px solid #0f766e">
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <span style="font-size:26px">🧮</span>
+      <div style="flex:1;min-width:220px"><b>Budget Agent forecast — ${monthLabel(a.nextYm)}</b>
+      <div class="muted" style="font-size:13px">About ${money(a.forecastExpenses)} of expenses${a.forecastIncome > 0 ? " vs " + money(a.forecastIncome) + " income · projected " + (surplus >= 0 ? "surplus " + money(surplus) : "deficit " + money(-surplus)) : ""}. Suggested budgets from your history are ready to review.</div></div>
+      <button class="btn btn-sm" style="background:#0f766e" data-action="nav" data-target="budget-agent">Plan budgets</button>
+    </div></div>`;
+  }catch(e){ console.error(e); return ""; }
+}
+function budgetAgentHTML(){
+  const cfg = budgetAgentSettings();
+  if(!cfg.enabled) return `<h2 class="sec">🧮 Budget Agent</h2><div class="card empty"><div class="big">🧮</div><b>Your Budget Agent is paused.</b><br><span class="note">Turn it on to turn your transaction history into spending insights, a forecast and suggested budgets.</span><br><button class="btn" style="margin-top:12px" data-action="ba-toggle">▶ Enable Budget Agent</button></div>`;
+  const a = baCategoryAnalysis();
+  const insights = baInsights(a);
+  const upcomingExp = (state.recurring || []).filter(r => r.active && r.type !== "income" && r.nextDate && daysBetween(TODAY(), r.nextDate) >= 0 && daysBetween(TODAY(), r.nextDate) <= 30);
+  const upcomingSum = upcomingExp.reduce((s, r) => s + (+r.amount || 0), 0);
+  const stats = `
+  <div class="grid-stats">
+    <div class="card stat"><div class="stat-top"><span class="lbl">Forecast · ${monthShort(a.nextYm)} expenses</span><span class="stat-icon" style="background:#f43f5e1a">🔮</span></div><div class="val neg">${money(a.forecastExpenses)}</div><div class="sub">Based on ${a.spanCount} months of history</div></div>
+    <div class="card stat"><div class="stat-top"><span class="lbl">Forecast income</span><span class="stat-icon" style="background:#16a34a1a">💵</span></div><div class="val pos">${money(a.forecastIncome)}</div><div class="sub">${a.income.activeMonths ? "From " + a.income.activeMonths + " month(s) of income" : "No income recorded yet"}</div></div>
+    <div class="card stat"><div class="stat-top"><span class="lbl">Projected balance</span><span class="stat-icon" style="background:#0f766e1a">⚖️</span></div><div class="val" style="color:${a.forecastSurplus >= 0 ? "var(--accent)" : "var(--danger)"}">${signedMoney(a.forecastSurplus)}</div><div class="sub">Income minus forecast expenses</div></div>
+    <div class="card stat"><div class="stat-top"><span class="lbl">Goals need / month</span><span class="stat-icon" style="background:#e11d481a">🏆</span></div><div class="val">${money(a.goals.need)}</div><div class="sub">${a.goals.details.length ? "Across " + a.goals.details.length + " goal(s)" : "No savings goals yet"}</div></div>
+  </div>`;
+  const insightsHTML = insights.length ? insights.map(ins => {
+    const lvlColor = ins.level === "bad" ? "#dc2626" : ins.level === "warn" ? "#d97706" : ins.level === "good" ? "#059669" : "#2563eb";
+    return `<div class="kv" style="align-items:flex-start"><span><span style="font-size:17px;margin-right:8px">${ins.icon}</span><b>${esc(ins.title)}</b><div class="muted" style="font-size:13px;margin-left:33px">${esc(ins.text)}</div></span><span class="badge" style="background:${lvlColor}1f;color:${lvlColor}">${ins.level === "bad" ? "Act" : ins.level === "warn" ? "Watch" : ins.level === "good" ? "Good" : "Insight"}</span></div>`;
+  }).join("") : `<p class="note">Not enough spending history yet for insights — import a statement or add transactions and I'll start spotting patterns.</p>`;
+  const suggestedRows = a.categories.length ? a.categories.map(c => {
+    const m = catMeta(c.parent);
+    const pct = c.suggested > 0 ? c.last / c.suggested * 100 : 0;
+    let status, action;
+    if(!c.hasBudget){ status = `<span class="badge" style="background:#e5e7eb;color:#374151">No budget yet</span>`; }
+    else if(c.existingLimit === c.suggested){ status = `<span class="badge" style="background:#dcfce7;color:#166534">Current ✓</span>`; }
+    else if(c.last > c.existingLimit){ status = `<span class="chip expense">Over budget</span>`; }
+    else if(c.existingLimit > c.suggested){ status = `<span class="badge" style="background:#dbeafe;color:#1d4ed8">Room to trim</span>`; }
+    else { status = `<span class="badge" style="background:#fef3c7;color:#92400e">Below typical</span>`; }
+    if(c.hasBudget && c.existingLimit === c.suggested) action = `<span class="muted" style="font-size:13px">✓ already at suggestion</span>`;
+    else action = `<button class="btn btn-sm" data-action="ba-apply" data-cat="${esc(c.parent)}" data-limit="${c.suggested}">${c.hasBudget ? "Update to" : "Apply"} ${money(c.suggested)}</button>`;
+    return `<div class="kv" style="align-items:flex-start">
+      <span style="flex:1;min-width:230px"><span class="cat-ic" style="background:${m.color}1f;display:inline-flex;vertical-align:middle;margin-right:8px">${m.icon}</span><b>${esc(c.parent)}</b> ${status}
+        <div class="muted" style="font-size:13px;margin-top:4px">Typical ${money(c.typical)} · avg ${money(c.mean)}/mo · last month ${money(c.last)}${c.hasBudget ? " · budget now " + money(c.existingLimit) : ""}${c.recMonthly ? " · recurring bills " + money(c.recMonthly) + "/mo" : ""}</div>
+        <div style="max-width:440px">${progressBar(pct, pct >= 100 ? "#dc2626" : pct >= 80 ? "#d97706" : m.color)}</div>
+        <div class="muted" style="font-size:12px">${c.floorNote ? "Suggested floor " + (c.floorNote) + ". " : ""}${c.goalTrim ? "Trimmed " + money(c.goalTrim) + " to help fund your goals. " : ""}Forecast next month: ${money(c.forecast)}.</div></span>
+      <span style="text-align:right"><div style="font-size:19px;font-weight:750">${money(c.suggested)}<span class="muted" style="font-size:12px;font-weight:500">/mo suggested</span></div><div style="margin-top:6px">${action}</div></span>
+    </div>`;
+  }).join("") : `<p class="note">No spending history yet. Import a statement or add transactions, then come back — I'll build budgets from your real patterns.</p>`;
+  const forecastRows = a.categories.length ? a.categories.slice(0, 6).map(c => {
+    const m = catMeta(c.parent);
+    const diff = c.forecast - c.last;
+    return `<div class="kv"><span>${m.icon} <b>${esc(c.parent)}</b></span><span style="font-size:13px">forecast <b>${money(c.forecast)}</b> · last ${money(c.last)} · suggested ${money(c.suggested)} <span class="${diff > 0 ? "neg" : "pos"}" style="font-weight:600">(${signedMoney(diff)})</span></span></div>`;
+  }).join("") : `<p class="note">Nothing to forecast yet.</p>`;
+  const recurringRows = a.detectedRecurring.length ? a.detectedRecurring.slice(0, 10).map(r => {
+    const m = catMeta(r.parent);
+    return `<div class="kv" style="align-items:flex-start">
+      <span style="flex:1;min-width:220px"><b>${esc(r.name.slice(0, 42))}</b>
+        <div class="muted" style="font-size:13px">${m.icon} ${esc(r.category)} · seen ${r.count}× over ${r.months} month(s) · last ${fmtDate(r.lastDate)}</div></span>
+      <span style="text-align:right"><b>${money(r.amount)}</b> <span class="muted" style="font-size:12px">${r.cadence.toLowerCase()} · ≈${money(r.monthlyCost)}/mo</span>
+        <div style="margin-top:5px">${r.tracked ? `<span class="badge" style="background:#dcfce7;color:#166534">✓ Tracked</span>` : `<button class="btn ghost btn-xs" data-action="ba-add-recurring" data-key="${esc(r.key)}" data-parent="${esc(r.parent)}">＋ Track as bill</button>`}</div></span>
+    </div>`;
+  }).join("") : `<p class="note">No repeating merchants spotted yet — I need at least 3 similar charges (roughly monthly or weekly) before calling something recurring.</p>`;
+  const msgs = baChatMessages();
+  const chatHTML = msgs.length ? msgs.map(m2 => m2.role === "user"
+    ? `<div style="display:flex;justify-content:flex-end;margin:8px 0"><div style="max-width:82%;background:#0f766e;color:#fff;border-radius:14px 14px 4px 14px;padding:9px 13px;font-size:14px;white-space:pre-line">${esc(m2.text)}</div></div>`
+    : `<div style="display:flex;justify-content:flex-start;margin:8px 0"><div style="max-width:88%;background:#f1f5f9;border-radius:14px 14px 14px 4px;padding:9px 13px;font-size:14px;white-space:pre-line"><div style="font-weight:700;font-size:12px;color:#0f766e;margin-bottom:3px">🧮 Budget Agent</div>${esc(m2.text)}</div></div>`
+  ).join("") : `<p class="note">Ask me about your spending — for example: “How much did I spend on groceries last month?”, “Forecast next month”, or “Set my Dining budget to 300”. I read only your Ledgerly transactions, right here on this device.</p>`;
+  const quickPrompts = ["How much did I spend last month?", "What's my biggest expense category?", "Forecast next month", "What recurring expenses do you see?", "How much do my goals need per month?", "What should my budgets be?"];
+  return `
+  <h2 class="sec">🧮 Budget Agent</h2>
+  <p class="sec-sub">Your local budgeting analyst. It reads your transaction history through <b>${monthLabel(a.anchor)}</b>, spots changes and recurring expenses, forecasts next month, and suggests budgets you can apply in one click — goals included. Everything runs offline on this device; nothing leaves Ledgerly.</p>
+  ${stats}
+  <div class="grid-2eq">
+    <div class="card"><h3>💡 Spending insights</h3>${insightsHTML}</div>
+    <div class="card"><h3>🔮 Forecast — ${monthLabel(a.nextYm)}</h3>
+      <div class="kv"><span>Forecast expenses</span><b>${money(a.forecastExpenses)}</b></div>
+      <div class="kv"><span>Forecast income</span><b>${money(a.forecastIncome)}</b></div>
+      <div class="kv"><span>Projected balance</span><b style="color:${a.forecastSurplus >= 0 ? "var(--accent)" : "var(--danger)"}">${signedMoney(a.forecastSurplus)}</b></div>
+      <div class="kv"><span>Known bills due in next 30 days</span><b>${money(upcomingSum)}</b></div>
+      <hr class="sep">${forecastRows}
+      <p class="note" style="margin-top:10px">Forecasts blend your typical month with the last 3 months, per category. Known bills are listed separately as a cross-check — they're already part of the pattern.</p>
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <h3 style="margin:0">🎯 Suggested monthly budgets</h3>
+    <button class="btn btn-sm" data-action="ba-apply-all" ${a.categories.length ? "" : "disabled"}>Apply all suggestions</button></div>
+    <p class="note" style="margin:8px 0 4px">Built from ${a.spanCount} month(s) of history (typical month blended with your average, +${cfg.bufferPct}% buffer${cfg.goalAware ? ", trimmed toward your savings goals where needed" : ""}). Applying creates or updates budgets on the Budgets page — your existing limits stay untouched until you click.</p>
+    ${suggestedRows}
+  </div>
+  <div class="grid-2eq" style="margin-top:16px">
+    <div class="card"><h3>🔁 Recurring expenses spotted in your history</h3>${recurringRows}</div>
+    <div class="card"><h3>⚙️ Budget Agent settings</h3>
+      <div class="ctrl-grid">
+        <label class="checkline"><input type="checkbox" id="baEnabled" ${cfg.enabled ? "checked" : ""}> Budget Agent enabled</label>
+        <label class="checkline"><input type="checkbox" id="baGoalAware" ${cfg.goalAware ? "checked" : ""}> Trim toward my savings goals</label>
+        <div class="field" style="margin:0"><label>Learn from (months)</label>
+          <select class="inp" id="baLookback">${[3, 6, 12, 24].map(v => `<option value="${v}" ${cfg.lookbackMonths === v ? "selected" : ""}>${v} months</option>`).join("")}</select></div>
+        <div class="field" style="margin:0"><label>Suggestion buffer</label>
+          <select class="inp" id="baBuffer">${[0, 5, 10, 15, 20].map(v => `<option value="${v}" ${cfg.bufferPct === v ? "selected" : ""}>+${v}%</option>`).join("")}</select></div>
+      </div>
+      <p class="note" style="margin-top:12px">Buffer gives every suggested budget breathing room over your typical month. Goal-aware trimming only ever reduces discretionary categories (never Housing, Utilities, Healthcare, Groceries or Auto), and never by more than 45%.</p>
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <h3 style="margin:0">💬 Ask the Budget Agent</h3>
+      ${msgs.length ? `<button class="btn ghost btn-xs" data-action="ba-chat-clear">Clear chat</button>` : ""}
+    </div>
+    <div id="baChatLog" style="max-height:380px;overflow-y:auto;padding:6px 2px">${chatHTML}</div>
+    <div style="display:flex;gap:7px;flex-wrap:wrap;margin:10px 0">
+      ${quickPrompts.map(q2 => `<button class="btn ghost btn-xs" data-action="ba-chat-prompt" data-q="${esc(q2)}">${esc(q2)}</button>`).join("")}
+    </div>
+    <form id="budgetChatForm" style="display:flex;gap:9px">
+      <input class="inp" name="message" id="baChatInput" type="text" autocomplete="off" placeholder="Ask about your spending… e.g. How much did I spend on groceries last month?" style="flex:1">
+      <button class="btn" type="submit" style="background:#0f766e">Ask 🧮</button>
+    </form>
+    <p class="note" style="margin-top:8px">The chat is a local analyst, not a cloud chatbot — it answers from your transactions with the same maths shown above. Try “Set my Dining budget to 300” to change a budget by chatting.</p>
+  </div>`;
+}
+
+
+const VIEWS = {dashboard:dashboardHTML, transactions:transactionsHTML, accounts:accountsHTML, bills:billsHTML, agents:aiAgentsHTML, budgets:budgetsHTML, "budget-agent":budgetAgentHTML, goals:goalsHTML, reports:reportsHTML, settings:settingsHTML};
 function render(){
   const ym = state.settings.viewMonth;
   $("#pageTitle").textContent = TITLES[currentView] || "Dashboard";
@@ -5231,15 +5868,15 @@ function exportJSON(){
   download("ledgerly-backup-" + toISODate(new Date()) + ".json", JSON.stringify(state, null, 2), "application/json");
   toast("Backup downloaded ✓");
 }
-function exportCSV(){
+function exportCSV(txList, suffix){
   const head = "Date,Description,Type,Category,Account,To Account,Amount,Notes";
-  const rows = sortedTx(state.transactions).map(t => [
+  const rows = sortedTx(txList || state.transactions).map(t => [
     t.date, `"${String(t.description).replace(/"/g,'""')}"`, t.type, t.category,
     `"${accountName(t.accountId)}"`, t.toAccountId ? `"${accountName(t.toAccountId)}"` : "",
     (t.type === "expense" ? -t.amount : t.amount).toFixed(2), `"${String(t.notes||"").replace(/"/g,'""')}"`
   ].join(","));
-  download("ledgerly-transactions-" + toISODate(new Date()) + ".csv", head + "\n" + rows.join("\n"), "text/csv");
-  toast("CSV downloaded ✓");
+  download("ledgerly-transactions-" + (suffix ? suffix + "-" : "") + toISODate(new Date()) + ".csv", head + "\n" + rows.join("\n"), "text/csv");
+  toast(suffix ? `CSV downloaded ✓ · ${rows.length} filtered transaction${rows.length === 1 ? "" : "s"}` : "CSV downloaded ✓");
 }
 
 /* ================= Event handling ================= */
@@ -5323,6 +5960,29 @@ document.addEventListener("click", e => {
     saveState(); render();
     toast(`🤖 Scan complete: ${res.autoApplied} auto-applied · ${res.queued} queued for your review`);
   }
+  else if(action === "ba-toggle"){
+    const cfg = budgetAgentSettings(); cfg.enabled = true; saveState(); render(); toast("🧮 Budget Agent on");
+  }
+  else if(action === "ba-apply"){
+    const cat = el.dataset.cat, limit = parseFloat(el.dataset.limit);
+    if(cat && limit > 0){ baApplyBudget(cat, limit); saveState(); render(); toast(`🎯 Budget set: ${cat} · ${money(limit)}/month ✓`); }
+  }
+  else if(action === "ba-apply-all"){
+    const a = baCategoryAnalysis();
+    let n = 0;
+    a.categories.forEach(c => { if(!c.hasBudget || c.existingLimit !== c.suggested){ baApplyBudget(c.parent, c.suggested); n++; } });
+    saveState(); render();
+    toast(n ? `🎯 Applied ${n} suggested budget${n === 1 ? "" : "s"} ✓` : "Budgets already match the suggestions ✓");
+  }
+  else if(action === "ba-add-recurring"){
+    const det = baDetectRecurring().find(r => r.key === (el.dataset.key || "") && r.parent === (el.dataset.parent || ""));
+    if(det && !det.tracked){
+      state.recurring.push({id:uid(), name:det.name.slice(0,60), amount:det.amount, type:"expense", category:det.category, accountId:det.accountId || (state.accounts[0] || {}).id || "", frequency:det.frequency, customDays:det.customDays, nextDate:det.nextDate, reminderDays:3, autoPost:false, active:true, notes:"Detected by Budget Agent from repeated transactions"});
+      saveState(); render(); toast(`🔁 Tracking “${det.name.slice(0,30)}” as a recurring bill ✓`);
+    } else if(det && det.tracked) toast("Already tracked as a recurring bill ✓");
+  }
+  else if(action === "ba-chat-prompt") baAsk(el.dataset.q || "");
+  else if(action === "ba-chat-clear"){ state.budgetChat = []; saveState(); render(); toast("Budget Agent chat cleared"); }
   else if(action === "confirm-suggestion") confirmSuggestion(id);
   else if(action === "apply-suggestion-choice"){
     const sel = $("#suggestionCategory");
@@ -5377,6 +6037,11 @@ document.addEventListener("click", e => {
   else if(action === "show-updates") showUpdatesSplash(true);
   else if(action === "export-json") exportJSON();
   else if(action === "export-csv") exportCSV();
+  else if(action === "export-filtered-csv"){
+    const list = filteredTransactions();
+    if(!list.length) toast("No transactions match the current filters — nothing to export");
+    else exportCSV(list, "filtered");
+  }
   else if(action === "reset-demo"){
     if(confirm("Restore the sample demo data? Your current data will be replaced (export a backup first if needed).")){
       state = seedState(); normalizeState(); saveState(); filters = {q:"",type:"all",category:"all",account:"all",month:"view"}; setView("dashboard"); toast("Demo data restored ✓");
@@ -5386,7 +6051,7 @@ document.addEventListener("click", e => {
     if(confirm("Start completely fresh? This deletes ALL accounts and transactions. This cannot be undone.")){
       state = {
         accounts:[{id:uid(), name:"Main Checking", type:"Checking", openingBalance:0, institution:"", last4:"", color:"#2563eb"}],
-        transactions:[], budgets:[], customCategories:[], categoryOverrides:{}, recurring:[], merchantMemory:{}, suggestions:[], categorizationHistory:[],
+        transactions:[], budgets:[], customCategories:[], categoryOverrides:{}, recurring:[], merchantMemory:{}, suggestions:[], categorizationHistory:[], budgetChat:[],
         goals:[{id:uid(), name:"Emergency Fund", target:10000, current:0, deadline:"", color:"#0f766e", icon:"🛟"}],
         settings:{userName: state.settings.userName || "Alex Morgan", currency:"$", viewMonth:ymOf(new Date()), welcome:false, changelogSeenVersion: APP_VERSION, ai:{enabled:true, learning:true, autoThreshold:85, scanOnImport:true}}
       };
@@ -5535,6 +6200,11 @@ document.addEventListener("submit", e => {
     const g = state.goals.find(x=>x.id===form.dataset.id);
     if(g && amt > 0){ g.current += amt; saveState(); closeModal(); render(); toast(`Added ${money(amt)} to "${g.name}" ✓`); }
   }
+  else if(form.id === "budgetChatForm"){
+    e.preventDefault();
+    const inp = form.elements.message;
+    baAsk(inp ? inp.value : "");
+  }
   else if(form.id === "recurringForm"){ e.preventDefault(); handleRecurringSubmit(form); }
   else if(form.id === "categoryForm"){ e.preventDefault(); handleCategorySubmit(form); }
   else if(form.id === "subcategoryForm"){ e.preventDefault(); handleSubcategorySubmit(form); }
@@ -5561,6 +6231,7 @@ document.addEventListener("input", e => {
   }
 });
 document.addEventListener("change", e => {
+  if(handleBudgetAgentChange(e)) return;
   if(handleAgentChange(e)) return;
   if(handleImportAndModalChange(e)) return;
   if(e.target.id === "monthInput" && e.target.value){
