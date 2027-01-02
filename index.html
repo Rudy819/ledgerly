@@ -368,7 +368,7 @@ function subcategoryParentOf(name){ const parts = subcategoryParts(name); return
 function isSubcategoryName(name){ return !!subcategoryParts(name); }
 function subcategoriesOf(parentName){
   if(!parentName) return [];
-  return customCats().filter(c => { const parts = subcategoryParts(c && c.name); return parts && parts.parent === parentName; });
+  return customCats().filter(c => { const parts = subcategoryParts(c && c.name); return parts && parts.parent === parentName; }).sort((x, y) => String(x.name).localeCompare(String(y.name)));
 }
 function subcategoryVisible(c){
   const f = validCategorySettingsFilter();
@@ -388,6 +388,12 @@ function categoryOptionsHTML(names, selected, allLabel){
   const list = Array.isArray(names) ? names : [];
   let html = "";
   const emitted = new Set();
+  const emitGroup = (parent) => {
+    emitted.add(parent);
+    html += categoryOptionHTML(parent, selected);
+    const children = subcategoriesOf(parent).map(c => c.name).filter(cn => list.includes(cn));
+    if(children.length) html += `<optgroup label="${esc(parent)}">` + children.map(cn => categoryOptionHTML(cn, selected)).join("") + `</optgroup>`;
+  };
   list.forEach(name => {
     if(name === "all"){
       html += `<option value="all" ${selected === "all" ? "selected" : ""}>${esc(allLabel || "all")}</option>`;
@@ -396,13 +402,11 @@ function categoryOptionsHTML(names, selected, allLabel){
     const parent = subcategoryParentOf(name);
     if(parent && parent !== name && list.includes(parent)){
       if(emitted.has(parent)) return;
-      emitted.add(parent);
-      html += categoryOptionHTML(parent, selected);
-      const children = subcategoriesOf(parent).map(c => c.name).filter(cn => list.includes(cn));
-      if(children.length) html += `<optgroup label="${esc(parent)}">` + children.map(cn => categoryOptionHTML(cn, selected)).join("") + `</optgroup>`;
+      emitGroup(parent);
       return;
     }
-    html += categoryOptionHTML(name, selected);
+    if(emitted.has(name)) return;
+    emitGroup(name);
   });
   return html;
 }
@@ -1437,7 +1441,7 @@ function categoryNamesForType(type){
   else if(type === "expense") base = eff.filter(c => c.type === "expense" || c.type === "both").map(c => c.name);
   else base = eff.map(c => c.name);
   const custom = customCats().filter(c => !type || type === "all" || c.type === "both" || c.type === type).map(c => c.name);
-  return [...new Set(base.concat(custom))];
+  return [...new Set(base.concat(custom))].sort((a, b) => String(a).localeCompare(String(b)));
 }
 function allCategoryNames(){ return categoryNamesForType("all"); }
 function canonicalCategoryName(name){
@@ -1479,7 +1483,7 @@ function categoryFilterButtonsHTML(){
   return `<div style="display:flex;gap:8px;flex-wrap:wrap" aria-label="Filter categories">${opts.map(([v,label]) => `<button class="btn ${v === active ? "" : "ghost "}btn-xs" data-action="category-filter" data-filter="${v}">${label}</button>`).join("")}</div>`;
 }
 function builtinCategoryRowsHTML(){
-  const list = effectiveBuiltinCategories().filter(c => categoryMatchesSettingsFilter(c, "builtin"));
+  const list = effectiveBuiltinCategories().filter(c => categoryMatchesSettingsFilter(c, "builtin")).sort((x, y) => String(x.name).localeCompare(String(y.name)));
   return list.length ? list.map(c => {
     const children = subcategoriesOf(c.name).filter(subcategoryVisible).map(subcategoryRowHTML).join("");
     return `<div class="kv"><span><span class="swatch" style="background:${c.color};display:inline-block;margin-right:8px"></span>${esc(c.icon)} <b>${esc(c.name)}</b> <span class="badge" style="background:${c.color}1f;color:${c.color}">${esc(c.type)}</span></span><span><button class="btn ghost btn-xs" data-action="add-subcategory" data-parent="${esc(c.name)}" title="Add a subcategory under ${esc(c.name)}">+ Sub</button> <button class="btn ghost btn-xs" data-action="dup-builtin-category" data-builtin="${esc(c.originalName)}" title="Copy this built-in category">Duplicate</button> <button class="btn ghost btn-xs" data-action="edit-builtin-category" data-builtin="${esc(c.originalName)}" title="Edit name, type, icon, or color">Edit</button></span></div>${children}`;
@@ -1496,7 +1500,7 @@ function customCategoryRowsHTML(){
     if(builtinNames.has(parts.parent) || customNames.has(parts.parent)) return false;
     return true;
   });
-  const filtered = topLevel.filter(c => categoryMatchesSettingsFilter(c, "custom"));
+  const filtered = topLevel.filter(c => categoryMatchesSettingsFilter(c, "custom")).sort((x, y) => String(x.name).localeCompare(String(y.name)));
   const rowHTML = (c, showSubButton) => `<div class="kv"><span><span class="swatch" style="background:${c.color};display:inline-block;margin-right:8px"></span>${esc(c.icon||"📦")} <b>${esc(c.name)}</b> <span class="badge" style="background:${c.color}1f;color:${c.color}">${esc(c.type)}</span></span><span>${showSubButton ? `<button class="btn ghost btn-xs" data-action="add-subcategory" data-parent="${esc(c.name)}" title="Add a subcategory under ${esc(c.name)}">+ Sub</button> ` : ""}<button class="btn ghost btn-xs" data-action="dup-category" data-id="${c.id}" title="Copy this category and edit the copy">Duplicate</button> <button class="btn ghost btn-xs" data-action="edit-category" data-id="${c.id}" title="Edit name, type, icon, or color">Edit</button> <button class="btn danger-ghost btn-xs" data-action="del-category" data-id="${c.id}">Delete</button></span></div>`;
   return filtered.length ? filtered.map(c => {
     const isSub = !!subcategoryParts(c.name);
@@ -2133,21 +2137,22 @@ function keywordClassify(desc, type){
     return {category:translateBuiltinCategoryName("Other Income"), confidence:38, evidence:["no strong keyword match"]};
   }
   const rules = [
-    ["Subscriptions", 96, ["netflix", "spotify", "hulu", "disney+", "youtube premium", "icloud", "apple.com/bill"]],
+    ["Subscriptions", 96, ["netflix", "spotify", "hulu", "disney+", "disneyplus", "disney plus", "prime video", "youtube premium", "youtube tv", "paramount+", "peacock", "audible", "siriusxm", "apple tv+", "hbo max", "google storage", "google one", "game pass", "playstation plus", "adobe", "dropbox", "microsoft 365", "bjs membership", "costco membership", "icloud", "apple.com/bill"]],
     ["Dining", 94, ["starbucks", "mcdonald", "chipotle"]],
     ["Groceries", 95, ["trader joe", "whole foods"]],
-    ["Auto", 92, ["shell", "chevron", "exxon", "lyft"]],
+    ["Auto", 92, ["shell", "chevron", "exxon", "lyft", "marathon oil", "speedway", "circle k", "circlek", "amoco", "quiktrip", "wawa", "sheetz", "valero", "sunoco", "conoco", "citgo", "texaco", "mobil oil", "mobil gas", "phillips 66", "gulf oil", "casey's", "arco"]],
     ["Housing", 90, ["rent", "mortgage", "landlord"]],
-    ["Utilities", 90, ["comcast", "xfinity", "verizon", "electric", "water bill"]],
-    ["Dining", 90, ["uber eats", "doordash", "grubhub", "restaurant", "cafe", "coffee", "pizza", "grill", "bistro", "sushi", "dining"]],
+    ["Utilities", 90, ["comcast", "xfinity", "verizon", "at&t", "t-mobile", "spectrum", "starlink", "directv", "dish network", "google fiber", "centurylink", "cox communications", "electric", "water bill"]],
+    ["Dining", 90, ["uber eats", "doordash", "grubhub", "dunkin", "taco bell", "domino", "pizza hut", "panera", "chick-fil-a", "five guys", "popeyes", "wendy", "burger king", "kfc", "panda express", "shake shack", "in-n-out", "krispy kreme", "dairy queen", "little caesars", "jimmy john", "arbys", "postmates", "restaurant", "cafe", "coffee", "pizza", "grill", "bistro", "sushi", "dining"]],
     ["Subscriptions", 88, ["subscription", "gym", "planet fitness", "equinox"]],
     ["Auto", 88, ["gas station", "fuel", "metro", "transit", "parking", "toll"]],
-    ["Groceries", 86, ["kroger", "safeway", "albertson", "costco", "grocery", "groceries", "aldi", "publix", "food lion"]],
-    ["Healthcare", 88, ["pharmacy", "clinic", "doctor", "hospital", "medical", "cvs", "walgreens", "dental"]],
-    ["Travel", 88, ["airline", "hotel", "airbnb", "expedia", "flight", "booking.com", "marriott", "hilton"]],
+    ["Groceries", 86, ["kroger", "safeway", "albertson", "costco", "bjs wholesale", "sam's club", "cattleman", "meijer", "sprouts", "wegmans", "winn-dixie", "h-e-b", "instacart", "ralphs", "vons", "grocery", "groceries", "aldi", "publix", "food lion"]],
+    ["Healthcare", 88, ["pharmacy", "clinic", "doctor", "hospital", "medical", "cvs", "walgreens", "dental", "rite aid", "duane reade", "kaiser"]],
+    ["Auto: Insurance", 86, ["progressive", "geico", "allstate", "state farm", "liberty mutual"]],
+    ["Travel", 88, ["airline", "hotel", "airbnb", "expedia", "flight", "booking.com", "delta air", "jetblue", "vrbo", "hyatt", "hertz", "holiday inn", "hotels.com", "priceline", "marriott", "hilton"]],
     ["Other Expense", 86, ["tuition", "university", "college", "school", "bookstore", "course", "udemy", "coursera"]],
     ["Entertainment", 85, ["movie", "cinema", "theatre", "theater", "concert", "steam", "playstation", "xbox", "ticketmaster"]],
-    ["Shopping", 82, ["amazon", "amzn", "target", "best buy", "etsy", "nike", "adidas"]],
+    ["Shopping", 82, ["amazon", "amzn", "target", "best buy", "etsy", "nike", "adidas", "home depot", "lowes", "lowe's", "ikea", "macy", "nordstrom", "foot locker", "ebay", "chewy", "petsmart", "petco", "dollar general", "dollar tree", "tj maxx", "marshalls", "staples", "office depot", "menards", "hobby lobby"]],
     ["Utilities", 78, ["internet", "fiber", "broadband", "utility", "utilities", "sewer", "trash"]],
     ["Groceries", 72, ["market"]],
     ["Shopping", 68, ["walmart", "store", "shop"]],
@@ -4277,25 +4282,226 @@ function resolveSuggestionForTx(txId, finalCategory){
 function brandAliasSignal(desc, type){
   if(type !== "expense") return null;
   const up = " " + String(desc || "").toUpperCase().replace(/[^A-Z0-9\s]/g, " ") + " ";
+  const rawUp = String(desc || "").toUpperCase();
+  // "DISNEY+" loses its "+" in the normalised text above, so check raw first.
+  if(/DISNEY\s*\+/.test(rawUp)) return {agent:"Brand Alias Agent", icon:"🏷️", category:translateBuiltinCategoryName("Subscriptions"), confidence:93, weight:1.2, reason:"recognises Disney+"};
+  const bay = (re, cat, conf, label) => ({re:re, cat:cat, conf:conf, label:label});
   const rules = [
-    {re:/\bNETFLIX\b/, cat:"Subscriptions", conf:97, label:"Netflix"},
-    {re:/\bSPOTIFY\b/, cat:"Subscriptions", conf:97, label:"Spotify"},
-    {re:/\bHULU\b|DISNEY PLUS/, cat:"Subscriptions", conf:94, label:"streaming service"},
-    {re:/APPLE COM BILL/, cat:"Subscriptions", conf:90, label:"Apple billing"},
-    {re:/\bSTARBUCKS\b/, cat:"Dining", conf:95, label:"Starbucks"},
-    {re:/\bMCDONALD/, cat:"Dining", conf:93, label:"McDonald's"},
-    {re:/TRADER JOE/, cat:"Groceries", conf:96, label:"Trader Joe's"},
-    {re:/WHOLE FOODS/, cat:"Groceries", conf:94, label:"Whole Foods"},
-    {re:/\bSHELL\b|\bCHEVRON\b|\bEXXON\b|\bBP\b/, cat:"Auto", conf:92, label:"fuel station"},
-    {re:/UBER EATS|DOORDASH|GRUBHUB/, cat:"Dining", conf:94, label:"food delivery app"},
-    {re:/\bLYFT\b/, cat:"Auto", conf:92, label:"Lyft"},
-    {re:/AMAZON PRIME VIDEO|PRIME VIDEO/, cat:"Subscriptions", conf:76, label:"Prime Video (could also be entertainment)"},
-    {re:/\bAMAZON\b|\bAMZN\b/, cat:"Shopping", conf:80, label:"Amazon (retail or digital goods)"},
-    {re:/\bCOSTCO\b/, cat:"Groceries", conf:76, label:"Costco (groceries or general merchandise)"},
-    {re:/\bWALMART\b/, cat:"Shopping", conf:74, label:"Walmart (general merchandise or groceries)"},
-    {re:/\bTARGET\b/, cat:"Shopping", conf:80, label:"Target"},
-    {re:/\bAIRBNB\b/, cat:"Travel", conf:90, label:"Airbnb"},
-    {re:/\bUBER\b/, cat:"Auto", conf:74, label:"Uber (ride vs. eats is ambiguous)"}
+    bay(/\bNETFLIX\b/, "Subscriptions", 97, "Netflix"),
+    bay(/\bSPOTIFY\b/, "Subscriptions", 97, "Spotify"),
+    bay(/\bHULU\b/, "Subscriptions", 94, "Hulu"),
+    bay(/\bDISNEYPLUS\b|\bDISNEY PLUS\b/, "Subscriptions", 94, "Disney+"),
+    bay(/YOUTUBE (PREMIUM|TV)/, "Subscriptions", 93, "YouTube Premium/TV"),
+    bay(/\bPARAMOUNT( PLUS)?\b|\bPARAMOUNTPLUS\b/, "Subscriptions", 92, "Paramount+"),
+    bay(/\bPEACOCK\b/, "Subscriptions", 92, "Peacock"),
+    bay(/\bHBO( MAX)?\b|\bHBOMAX\b/, "Subscriptions", 92, "HBO/Max"),
+    bay(/\bAPPLE TV\b/, "Subscriptions", 90, "Apple TV+"),
+    bay(/\bAUDIBLE\b/, "Subscriptions", 90, "Audible"),
+    bay(/\bSIRIUS( XM)?\b|\bSIRIUSXM\b/, "Subscriptions", 90, "SiriusXM"),
+    bay(/APPLE COM BILL/, "Subscriptions", 90, "Apple billing"),
+    bay(/XBOX GAME PASS|PLAYSTATION PLUS/, "Subscriptions", 88, "game subscription"),
+    bay(/GOOGLE FIBER/, "Utilities", 90, "Google Fiber"),
+    bay(/GOOGLE (STORAGE|ONE)/, "Subscriptions", 88, "Google storage"),
+    bay(/\bADOBE\b/, "Subscriptions", 88, "Adobe"),
+    bay(/\bDROPBOX\b/, "Subscriptions", 88, "Dropbox"),
+    bay(/MICROSOFT (365|ONLINE)/, "Subscriptions", 88, "Microsoft 365"),
+    bay(/\bCHATGPT\b|\bOPENAI\b/, "Subscriptions", 88, "ChatGPT/OpenAI"),
+    bay(/\bCANVA\b/, "Subscriptions", 85, "Canva"),
+    bay(/\bDUOLINGO\b/, "Subscriptions", 85, "Duolingo"),
+    bay(/LINKEDIN PREMIUM/, "Subscriptions", 85, "LinkedIn Premium"),
+    bay(/PLANET FITNESS/, "Subscriptions", 90, "Planet Fitness"),
+    bay(/AMAZON PRIME VIDEO|PRIME VIDEO/, "Subscriptions", 88, "Prime Video"),
+    bay(/SLING TV/, "Subscriptions", 88, "Sling TV"),
+    bay(/UBER EATS/, "Dining", 94, "Uber Eats"),
+    bay(/\bDOORDASH\b|DOOR DASH/, "Dining", 94, "DoorDash"),
+    bay(/\bGRUBHUB\b|GRUB HUB/, "Dining", 94, "Grubhub"),
+    bay(/\bPOSTMATES\b/, "Dining", 88, "Postmates"),
+    bay(/\bCAVIAR\b/, "Dining", 85, "Caviar (food delivery)"),
+    bay(/\bINSTACART\b/, "Groceries", 88, "Instacart (grocery delivery)"),
+    bay(/\bSTARBUCKS\b/, "Dining", 95, "Starbucks"),
+    bay(/\bCHIPOTLE\b/, "Dining", 94, "Chipotle"),
+    bay(/\bMCDONALD/, "Dining", 93, "McDonald's"),
+    bay(/\bDUNKIN\b|DUNKINDONUTS|DUNKIN DONUTS/, "Dining", 94, "Dunkin'"),
+    bay(/TACO BELL/, "Dining", 94, "Taco Bell"),
+    bay(/\bDOMINO(S| S)?\b/, "Dining", 93, "Domino's"),
+    bay(/PIZZA HUT/, "Dining", 93, "Pizza Hut"),
+    bay(/\bWENDY(S| S)?\b/, "Dining", 92, "Wendy's"),
+    bay(/BURGER KING/, "Dining", 92, "Burger King"),
+    bay(/\bKFC\b|KENTUCKY FRIED/, "Dining", 92, "KFC"),
+    bay(/CHICK FIL/, "Dining", 93, "Chick-fil-A"),
+    bay(/\bPANERA\b/, "Dining", 92, "Panera Bread"),
+    bay(/FIVE GUYS/, "Dining", 92, "Five Guys"),
+    bay(/\bPOPEYE(S| S)?\b/, "Dining", 92, "Popeyes"),
+    bay(/IN N OUT/, "Dining", 92, "In-N-Out"),
+    bay(/SHAKE SHACK/, "Dining", 92, "Shake Shack"),
+    bay(/PANDA EXPRESS/, "Dining", 92, "Panda Express"),
+    bay(/LITTLE CAESAR/, "Dining", 90, "Little Caesars"),
+    bay(/\bSUBWAY\b/, "Dining", 82, "Subway (restaurant or transit)"),
+    bay(/KRISPY KREME/, "Dining", 90, "Krispy Kreme"),
+    bay(/\bTIM HORTONS?\b/, "Dining", 90, "Tim Hortons"),
+    bay(/DAIRY QUEEN/, "Dining", 90, "Dairy Queen"),
+    bay(/BASKIN/, "Dining", 90, "Baskin-Robbins"),
+    bay(/\bARBY(S| S)?\b/, "Dining", 90, "Arby's"),
+    bay(/JIMMY JOHN/, "Dining", 90, "Jimmy John's"),
+    bay(/JERSEY MIKE/, "Dining", 90, "Jersey Mike's"),
+    bay(/\bQDOBA\b/, "Dining", 90, "Qdoba"),
+    bay(/JACK IN THE BOX/, "Dining", 90, "Jack in the Box"),
+    bay(/SONIC DRIVE/, "Dining", 88, "Sonic Drive-In"),
+    bay(/\bCULVER(S)?\b/, "Dining", 88, "Culver's"),
+    bay(/\bHARDEE(S)?\b/, "Dining", 88, "Hardee's"),
+    bay(/WHITE CASTLE/, "Dining", 88, "White Castle"),
+    bay(/CATTLEMAN/, "Groceries", 88, "Cattleman's (meat market)"),
+    bay(/TRADER JOE/, "Groceries", 96, "Trader Joe's"),
+    bay(/WHOLE FOODS/, "Groceries", 94, "Whole Foods"),
+    bay(/\bKROGER\b/, "Groceries", 93, "Kroger"),
+    bay(/\bSAFEWAY\b/, "Groceries", 93, "Safeway"),
+    bay(/\bPUBLIX\b/, "Groceries", 93, "Publix"),
+    bay(/\bWEGMANS?\b/, "Groceries", 93, "Wegmans"),
+    bay(/\bALDI\b/, "Groceries", 92, "Aldi"),
+    bay(/ALBERTSON/, "Groceries", 92, "Albertsons"),
+    bay(/FOOD LION/, "Groceries", 92, "Food Lion"),
+    bay(/\bMEIJER\b/, "Groceries", 92, "Meijer"),
+    bay(/\bH E B\b/, "Groceries", 92, "H-E-B"),
+    bay(/WINN DIXIE/, "Groceries", 90, "Winn-Dixie"),
+    bay(/\bSPROUTS\b/, "Groceries", 90, "Sprouts"),
+    bay(/\bRALPHS\b/, "Groceries", 90, "Ralphs"),
+    bay(/\bVONS\b/, "Groceries", 90, "Vons"),
+    bay(/\bWINCO\b/, "Groceries", 88, "WinCo"),
+    bay(/JEWEL (OSCO|FOOD)/, "Groceries", 88, "Jewel-Osco"),
+    bay(/SMART FINAL/, "Groceries", 88, "Smart & Final"),
+    bay(/GROCERY OUTLET/, "Groceries", 90, "Grocery Outlet"),
+    bay(/\bFRYS\b|\bFRY S\b/, "Groceries", 88, "Fry's"),
+    bay(/BJ S MEMBERSHIP|BJS MEMBERSHIP/, "Subscriptions", 90, "BJ's membership"),
+    bay(/COSTCO MEMBERSHIP/, "Subscriptions", 90, "Costco membership"),
+    bay(/SAM( S)? CLUB MEMBERSHIP/, "Subscriptions", 90, "Sam's Club membership"),
+    bay(/\bCOSTCO\b/, "Groceries", 76, "Costco (groceries or general merchandise)"),
+    bay(/SAM( S)? CLUB/, "Groceries", 82, "Sam's Club (warehouse club)"),
+    bay(/BJ S WHOLESALE|BJS WHOLESALE/, "Groceries", 82, "BJ's Wholesale (warehouse club)"),
+    bay(/BJ S FUEL|BJS FUEL/, "Auto", 90, "BJ's Fuel"),
+    bay(/\bSHELL\b|\bCHEVRON\b|\bEXXON|\bBP\b/, "Auto", 92, "fuel station"),
+    bay(/\bAMOCO\b/, "Auto", 92, "Amoco fuel"),
+    bay(/MARATHON (OIL|PETROLEUM|GAS)/, "Auto", 92, "Marathon fuel"),
+    bay(/\bSPEEDWAY\b/, "Auto", 90, "Speedway fuel"),
+    bay(/CIRCLE K|CIRCLEK/, "Auto", 90, "Circle K fuel"),
+    bay(/\bQUIKTRIP\b|QUIK TRIP/, "Auto", 90, "QuikTrip fuel"),
+    bay(/\bWAWA\b/, "Auto", 90, "Wawa fuel"),
+    bay(/\bSHEETZ\b/, "Auto", 90, "Sheetz fuel"),
+    bay(/\bVALERO\b/, "Auto", 90, "Valero fuel"),
+    bay(/\bSUNOCO\b/, "Auto", 90, "Sunoco fuel"),
+    bay(/\bCONOCO\b/, "Auto", 90, "Conoco fuel"),
+    bay(/\bCITGO\b/, "Auto", 90, "Citgo fuel"),
+    bay(/\bTEXACO\b/, "Auto", 90, "Texaco fuel"),
+    bay(/\bMOBIL\b/, "Auto", 90, "Mobil fuel"),
+    bay(/\bRACETRAC\b|RACE TRAC/, "Auto", 88, "RaceTrac fuel"),
+    bay(/\bARCO\b/, "Auto", 88, "Arco fuel"),
+    bay(/SINCLAIR (OIL|GAS)/, "Auto", 90, "Sinclair fuel"),
+    bay(/PHILLIPS 66/, "Auto", 88, "Phillips 66 fuel"),
+    bay(/GULF (OIL|PETROLEUM)/, "Auto", 88, "Gulf fuel"),
+    bay(/\bCASEY S\b|\bCASEYS\b/, "Auto", 88, "Casey's fuel"),
+    bay(/\bLYFT\b/, "Auto", 92, "Lyft"),
+    bay(/\bUBER\b/, "Auto", 74, "Uber (ride vs. eats is ambiguous)"),
+    bay(/\bGEICO\b/, "Auto: Insurance", 86, "Geico insurance"),
+    bay(/\bPROGRESSIVE\b/, "Auto: Insurance", 84, "Progressive insurance"),
+    bay(/\bALLSTATE\b/, "Auto: Insurance", 84, "Allstate insurance"),
+    bay(/LIBERTY MUTUAL/, "Auto: Insurance", 84, "Liberty Mutual insurance"),
+    bay(/STATE FARM/, "Auto: Insurance", 82, "State Farm insurance"),
+    bay(/TRAVELERS INSURANCE/, "Auto: Insurance", 82, "Travelers insurance"),
+    bay(/\bNATIONWIDE\b/, "Auto: Insurance", 80, "Nationwide insurance (often auto)"),
+    bay(/DELTA AIR/, "Travel", 92, "Delta Air Lines"),
+    bay(/UNITED AIRLINES/, "Travel", 92, "United Airlines"),
+    bay(/AMERICAN AIRLINES/, "Travel", 92, "American Airlines"),
+    bay(/\bJETBLUE\b/, "Travel", 92, "JetBlue"),
+    bay(/SOUTHWEST AIRLINES/, "Travel", 92, "Southwest Airlines"),
+    bay(/ALASKA AIRLINES/, "Travel", 92, "Alaska Airlines"),
+    bay(/SPIRIT AIRLINES/, "Travel", 90, "Spirit Airlines"),
+    bay(/FRONTIER AIRLINES/, "Travel", 90, "Frontier Airlines"),
+    bay(/HAWAIIAN AIRLINES/, "Travel", 90, "Hawaiian Airlines"),
+    bay(/AIR CANADA/, "Travel", 90, "Air Canada"),
+    bay(/\bAIRBNB\b/, "Travel", 90, "Airbnb"),
+    bay(/\bVRBO\b/, "Travel", 88, "Vrbo"),
+    bay(/BOOKING COM/, "Travel", 88, "Booking.com"),
+    bay(/\bEXPEDIA\b/, "Travel", 88, "Expedia"),
+    bay(/HOTELS COM/, "Travel", 88, "Hotels.com"),
+    bay(/\bPRICELINE\b/, "Travel", 88, "Priceline"),
+    bay(/\bMARRIOTT\b/, "Travel", 92, "Marriott"),
+    bay(/\bHILTON\b/, "Travel", 92, "Hilton"),
+    bay(/\bHYATT\b/, "Travel", 92, "Hyatt"),
+    bay(/HOLIDAY INN/, "Travel", 90, "Holiday Inn"),
+    bay(/HAMPTON (INN|SUITES)/, "Travel", 90, "Hampton Inn"),
+    bay(/\bSHERATON\b/, "Travel", 90, "Sheraton"),
+    bay(/\bWESTIN\b/, "Travel", 90, "Westin"),
+    bay(/\bWYNDHAM\b/, "Travel", 88, "Wyndham"),
+    bay(/BEST WESTERN/, "Travel", 90, "Best Western"),
+    bay(/DOUBLETREE|DOUBLE TREE/, "Travel", 88, "DoubleTree"),
+    bay(/EMBASSY SUITES/, "Travel", 88, "Embassy Suites"),
+    bay(/FAIRFIELD( INN)?\b/, "Travel", 88, "Fairfield Inn"),
+    bay(/COURTYARD( BY MARRIOTT)?\b/, "Travel", 88, "Courtyard"),
+    bay(/LA QUINTA/, "Travel", 88, "La Quinta"),
+    bay(/EXTENDED STAY/, "Travel", 88, "Extended Stay"),
+    bay(/FOUR SEASONS/, "Travel", 88, "Four Seasons"),
+    bay(/RITZ CARLTON/, "Travel", 88, "Ritz-Carlton"),
+    bay(/MOTEL 6\b/, "Travel", 86, "Motel 6"),
+    bay(/SUPER 8\b/, "Travel", 86, "Super 8"),
+    bay(/\bHERTZ\b/, "Travel", 90, "Hertz rental"),
+    bay(/ENTERPRISE RENT/, "Travel", 88, "Enterprise rental"),
+    bay(/AVIS (RENT|CAR)/, "Travel", 88, "Avis rental"),
+    bay(/BUDGET (RENT|CAR)/, "Travel", 88, "Budget rental"),
+    bay(/DOLLAR (RENT|CAR)/, "Travel", 88, "Dollar rental"),
+    bay(/NATIONAL CAR/, "Travel", 88, "National rental"),
+    bay(/ALAMO (RENT|CAR)/, "Travel", 88, "Alamo rental"),
+    bay(/\bAMAZON\b|\bAMZN\b/, "Shopping", 80, "Amazon (retail or digital goods)"),
+    bay(/\bWALMART\b|WAL MART|WM SUPERCENTER/, "Shopping", 74, "Walmart (general merchandise or groceries)"),
+    bay(/\bTARGET\b/, "Shopping", 80, "Target"),
+    bay(/BEST BUY/, "Shopping", 90, "Best Buy"),
+    bay(/HOME DEPOT/, "Shopping", 93, "Home Depot"),
+    bay(/\bLOWE S\b|\bLOWES\b/, "Shopping", 92, "Lowe's"),
+    bay(/\bMENARDS\b/, "Shopping", 90, "Menards"),
+    bay(/\bIKEA\b/, "Shopping", 92, "IKEA"),
+    bay(/\bMACY(S| S)?\b/, "Shopping", 90, "Macy's"),
+    bay(/\bNORDSTROM\b/, "Shopping", 90, "Nordstrom"),
+    bay(/\bKOHL(S| S)?\b/, "Shopping", 88, "Kohl's"),
+    bay(/\bJCPENNEY\b|\bPENNEY S\b/, "Shopping", 86, "JCPenney"),
+    bay(/OLD NAVY/, "Shopping", 88, "Old Navy"),
+    bay(/\bNIKE\b/, "Shopping", 88, "Nike"),
+    bay(/\bADIDAS\b/, "Shopping", 84, "Adidas"),
+    bay(/FOOT LOCKER/, "Shopping", 88, "Foot Locker"),
+    bay(/DICK S SPORTING/, "Shopping", 88, "Dick's Sporting Goods"),
+    bay(/\bREI\b/, "Shopping", 85, "REI"),
+    bay(/\bEBAY\b/, "Shopping", 88, "eBay"),
+    bay(/\bETSY\b/, "Shopping", 88, "Etsy"),
+    bay(/\bCHEWY\b/, "Shopping", 90, "Chewy"),
+    bay(/\bPETSMART\b/, "Shopping", 90, "PetSmart"),
+    bay(/\bPETCO\b/, "Shopping", 90, "Petco"),
+    bay(/HOBBY LOBBY/, "Shopping", 90, "Hobby Lobby"),
+    bay(/MICHAEL S (STORES|CRAFT)/, "Shopping", 88, "Michaels (craft store)"),
+    bay(/DOLLAR GENERAL/, "Shopping", 88, "Dollar General"),
+    bay(/DOLLAR TREE/, "Shopping", 88, "Dollar Tree"),
+    bay(/FIVE BELOW/, "Shopping", 88, "Five Below"),
+    bay(/\bTJ MAXX\b|T J MAXX/, "Shopping", 88, "TJ Maxx"),
+    bay(/\bMARSHALLS\b/, "Shopping", 88, "Marshalls"),
+    bay(/ROSS (STORES|DRESS)/, "Shopping", 86, "Ross"),
+    bay(/BIG LOTS/, "Shopping", 88, "Big Lots"),
+    bay(/BURLINGTON (STORES|COAT)/, "Shopping", 86, "Burlington"),
+    bay(/\bSTAPLES\b/, "Shopping", 88, "Staples"),
+    bay(/OFFICE DEPOT/, "Shopping", 88, "Office Depot"),
+    bay(/APPLE STORE/, "Shopping", 84, "Apple Store (products/accessories)"),
+    bay(/\bWALGREENS\b/, "Healthcare", 92, "Walgreens"),
+    bay(/\bCVS\b/, "Healthcare", 90, "CVS"),
+    bay(/RITE AID/, "Healthcare", 90, "Rite Aid"),
+    bay(/DUANE READE/, "Healthcare", 90, "Duane Reade"),
+    bay(/KAISER( PERMANENTE)?\b/, "Healthcare", 84, "Kaiser"),
+    bay(/\bCOMCAST\b|\bXFINITY\b/, "Utilities", 92, "Comcast/Xfinity"),
+    bay(/\bVERIZON\b/, "Utilities", 92, "Verizon"),
+    bay(/\bAT T\b/, "Utilities", 92, "AT&T"),
+    bay(/\bT MOBILE\b/, "Utilities", 92, "T-Mobile"),
+    bay(/\bSPECTRUM\b/, "Utilities", 88, "Spectrum"),
+    bay(/COX (COMMUNICATIONS|ENTERPRISES)/, "Utilities", 88, "Cox Communications"),
+    bay(/FRONTIER COMMUNICATIONS/, "Utilities", 88, "Frontier Communications"),
+    bay(/\bCENTURYLINK\b|\bLUMEN\b/, "Utilities", 88, "CenturyLink/Lumen"),
+    bay(/\bSTARLINK\b/, "Utilities", 88, "Starlink"),
+    bay(/CHARTER (COMMUNICATIONS|SPECTRUM)/, "Utilities", 88, "Charter Spectrum"),
+    bay(/DISH (NETWORK|TV)/, "Utilities", 88, "Dish Network"),
+    bay(/\bDIRECTV\b|DIRECT TV/, "Utilities", 88, "DirecTV")
   ];
   for(const r of rules){
     if(r.re.test(up)) return {agent:"Brand Alias Agent", icon:"🏷️", category:translateBuiltinCategoryName(r.cat), confidence:r.conf, weight:1.2, reason:"recognises " + r.label};
@@ -4309,6 +4515,10 @@ function historyPatternSignal(input){
   const related = (state.transactions || []).filter(t => {
     if(t.type !== input.type) return false;
     if(input.transactionId && t.id === input.transactionId) return false;
+    // Rows still awaiting your review are guesses, not evidence — counting
+    // them would let a repeated unknown merchant talk itself into a
+    // confident (wrong) auto-category part-way through an import batch.
+    if((state.suggestions || []).some(sg => sg.transactionId === t.id && sg.status === "pending")) return false;
     const mk = merchantKeyOf(t.description);
     return mk === key || mk.split(" ")[0] === core;
   });
@@ -4363,6 +4573,10 @@ function classifyTransaction(input){
   if(input.currentCategory && input.currentCategory !== "Transfer"){
     signals.push({agent:"Existing Category Agent", icon:"📌", category:input.currentCategory, confidence:input.currentConfidence || 58, weight:0.55, reason:"already categorised as “" + input.currentCategory + "”"});
   }
+  const memSignal = signals.find(sg => sg.agent === "Merchant Memory Agent");
+  if(memSignal && memSignal.category) signals.forEach(sg => {
+    if(sg !== memSignal && (memSignal.category.startsWith(sg.category + ": ") || sg.category.startsWith(memSignal.category + ": "))) sg.category = memSignal.category;
+  });
   const groups = {};
   signals.forEach(sg => { (groups[sg.category] = groups[sg.category] || []).push(sg); });
   let best = null, secondScore = 0;
@@ -4416,7 +4630,21 @@ function scanTransactionsForReview(){
   for(const tx of txs){
     if(tx.type === "transfer") continue;
     const prior = (state.suggestions || []).find(sg => sg.transactionId === tx.id);
-    if(prior) continue; // already pending or reviewed by you
+    if(prior){
+      // Learned since this was queued (e.g. you confirmed a sibling row, or
+      // fixed one by hand)? Apply the memory instead of staying stuck.
+      if(prior.status === "pending"){
+        const mem = lookupMerchantMemory(tx.description);
+        if(mem && mem.entry.category && (mem.entry.type === "both" || !mem.entry.type || mem.entry.type === tx.type) && mem.entry.category !== tx.category){
+          tx.category = ensureCategory(mem.entry.category, tx.type);
+          prior.status = mem.entry.category === prior.suggestedCategory ? "confirmed" : "changed";
+          prior.finalCategory = tx.category; prior.resolvedAt = TODAY();
+          recordCategorization({date:tx.date, description:tx.description, category:tx.category, confidence:prior.confidence, status:"auto", source:"scan (learned merchant)"});
+          autoApplied++;
+        }
+      }
+      continue;
+    }
     const classification = classifyTransaction({description:tx.description, amount:tx.amount, type:tx.type, date:tx.date, accountId:tx.accountId, transactionId:tx.id, currentCategory:tx.category, currentConfidence:58});
     if(classification.confidence >= ai.autoThreshold){
       if(classification.category !== tx.category){
@@ -4434,6 +4662,30 @@ function scanTransactionsForReview(){
   }
   return {queued:queued, autoApplied:autoApplied};
 }
+function applyLearnedCategoryToSiblings(sourceDesc, category, type, exceptTxId){
+  const key = merchantKeyOf(sourceDesc);
+  if(!key || !category) return 0;
+  let swept = 0;
+  const sameMerchant = desc => merchantKeyOf(desc) === key;
+  (state.suggestions || []).forEach(sg => {
+    if(sg.status !== "pending" || sg.transactionId === exceptTxId) return;
+    if(sg.type !== type || !sameMerchant(sg.description)) return;
+    const sibTx = (state.transactions || []).find(t => t.id === sg.transactionId);
+    if(sibTx) sibTx.category = category;
+    sg.status = category === sg.suggestedCategory ? "confirmed" : "changed";
+    sg.finalCategory = category;
+    sg.resolvedAt = TODAY();
+    recordCategorization({date:sg.date, description:sg.description, category:category, confidence:sg.confidence, status:sg.status, source:"review (learned)"});
+    swept++;
+  });
+  (state.transactions || []).forEach(t => {
+    if(t.id === exceptTxId || t.type !== type) return;
+    if(!sameMerchant(t.description)) return;
+    if((state.suggestions || []).some(sg => sg.transactionId === t.id)) return;
+    if(isOtherCategoryName(t.category)){ t.category = category; swept++; }
+  });
+  return swept;
+}
 function confirmSuggestion(id, chosenCategory){
   const s = (state.suggestions || []).find(x => x.id === id);
   if(!s || s.status !== "pending") return;
@@ -4449,8 +4701,9 @@ function confirmSuggestion(id, chosenCategory){
   s.finalCategory = finalCategory;
   s.resolvedAt = TODAY();
   recordCategorization({date:s.date, description:s.description, category:finalCategory, confidence:s.confidence, status:s.status, source:"review"});
+  const swept = applyLearnedCategoryToSiblings(s.description, finalCategory, s.type, tx ? tx.id : null);
   saveState(); closeModal(); render();
-  toast(`✓ Categorised as ${finalCategory} — agents learned “${merchantKeyOf(s.description) || s.description}”`);
+  toast(`✓ Categorised as ${finalCategory} — agents learned “${merchantKeyOf(s.description) || s.description}”${swept ? " · and applied it to " + swept + " more like it" : ""}`);
 }
 function dismissSuggestion(id){
   const s = (state.suggestions || []).find(x => x.id === id);
@@ -4514,7 +4767,7 @@ function aiReviewDashboardHTML(){
 }
 const AGENT_INFO = [
   {name:"Merchant Memory Agent", icon:"🧠", desc:"Remembers every category you've confirmed for a merchant and recognises it instantly next time — that's how it gets smarter over time.", foot:"High trust"},
-  {name:"Brand Alias Agent", icon:"🏷️", desc:"Knows common merchants on sight: Netflix and Spotify are subscriptions, Shell is fuel, Trader Joe's is groceries.", foot:"High trust"},
+  {name:"Brand Alias Agent", icon:"🏷️", desc:"Knows 150+ common merchants on sight: Netflix and Spotify are subscriptions, Shell and Marathon are fuel, Dunkin' is dining, Home Depot is shopping, AT&T and Verizon are utilities.", foot:"High trust"},
   {name:"Keyword Agent", icon:"🔎", desc:"Reads descriptions for category clues like “rent”, “pharmacy”, “payroll” or “dividend”, including your own custom categories.", foot:"Medium trust"},
   {name:"History Pattern Agent", icon:"📈", desc:"Looks at your past transactions: if similar past purchases were mostly one category, it votes with that history.", foot:"High trust"},
   {name:"Account Context Agent", icon:"🏦", desc:"Uses where the money moved as a clue — dividends/interest in investments, payroll in checking, travel purchases on a card.", foot:"Supporting vote"},
@@ -4983,7 +5236,7 @@ function exportCSV(){
   const rows = sortedTx(state.transactions).map(t => [
     t.date, `"${String(t.description).replace(/"/g,'""')}"`, t.type, t.category,
     `"${accountName(t.accountId)}"`, t.toAccountId ? `"${accountName(t.toAccountId)}"` : "",
-    t.amount.toFixed(2), `"${String(t.notes||"").replace(/"/g,'""')}"`
+    (t.type === "expense" ? -t.amount : t.amount).toFixed(2), `"${String(t.notes||"").replace(/"/g,'""')}"`
   ].join(","));
   download("ledgerly-transactions-" + toISODate(new Date()) + ".csv", head + "\n" + rows.join("\n"), "text/csv");
   toast("CSV downloaded ✓");
@@ -5165,6 +5418,7 @@ document.addEventListener("submit", e => {
         Object.assign(tx, data);
         rememberMerchant(data.description, data.category, data.type, data.amount, "corrected");
         resolveSuggestionForTx(tx.id, data.category);
+        applyLearnedCategoryToSiblings(data.description, data.category, data.type, tx.id);
         recordCategorization({date:data.date, description:data.description, category:data.category, confidence:100, status:"corrected", source:"transaction form"});
       }
       toast("Transaction updated ✓ — agents learned from that");
@@ -5172,6 +5426,7 @@ document.addEventListener("submit", e => {
       const newTx = {id:uid(), ...data};
       state.transactions.push(newTx);
       rememberMerchant(data.description, data.category, data.type, data.amount, "manual");
+      applyLearnedCategoryToSiblings(data.description, data.category, data.type, newTx.id);
       recordCategorization({date:data.date, description:data.description, category:data.category, confidence:100, status:"manual", source:"transaction form"});
       toast("Transaction added ✓ — agents learned from that");
     }
